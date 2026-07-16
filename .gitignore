@@ -1,0 +1,9 @@
+V-env/
+.vscode/
+__pycache__/
+*.pyc
+*.db
+.venv/
+__pycache__/
+*.pyc
+.streamlit/secrets.toml
