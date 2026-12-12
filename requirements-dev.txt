@@ -1,2 +1,8 @@
 -r requirements.txt
 pytest==9.2.0
+# Notebooks: write as jupytext .py, execute with nbconvert.
+jupyter==1.1.1
+nbconvert==7.18.0
+ipykernel==7.4.0
+jupytext==1.19.8
+seaborn==0.13.2
