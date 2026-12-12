@@ -143,7 +143,7 @@ rate_corr.sort_values(key=abs, ascending=False).round(5).to_frame()
 #
 # In this dataset the rate does **not** look like a prior underwriting decision: it cannot be
 # predicted from the other features (validation R² −0.00013) and its largest |Spearman ρ|
-# with any numeric feature is 0.0030 (0.0018 with CreditScore). The generator seems to have
+# with any numeric feature is 0.00301 (0.00182 with CreditScore). The generator seems to have
 # drawn it independently and fed it into the default probability. That makes it look
 # harmless here, but it would not be in a real portfolio, and in any case **the rate does
 # not exist when a new application is scored**. A model that needs it cannot be used at
@@ -669,9 +669,9 @@ points.loc[["Age", "Income", "EmploymentType"]].round(3)
 # over 401.0–842.4 (median 631.7), using most of the range without clipping typical
 # applicants. **Every 80 points doubles the odds of repayment.**
 #
-# Score cut-offs follow from t\*: *Approve – standard pricing* from 593.0 (PD ≤ 0.1225, 64.67%
-# of validation applicants, 6.62% default rate), *Approve – risk-based pricing* from 495.6
-# (PD ≤ 0.245, 26.45%, 16.49%), *Refer to manual review* from 428.4 (PD ≤ 0.3675, 6.84%,
+# Score cut-offs follow from t\*: *Approve – standard pricing* from 592.99 (PD ≤ 0.1225, 64.67%
+# of validation applicants, 6.62% default rate), *Approve – risk-based pricing* from 495.64
+# (PD ≤ 0.245, 26.45%, 16.49%), *Refer to manual review* from 428.41 (PD ≤ 0.3675, 6.84%,
 # 29.50%), *Decline* below (2.03%, 46.87%). Default rates rise steeply across bands, so the
 # bands mean something. Under the old linear map 91.71% of applicants scored ≥ 750 and
 # landed in the top band.
@@ -742,7 +742,7 @@ gains.round(4)
 #
 # - Test AUC is a little *higher* than validation AUC (0.7194): ordinary sampling variation
 #   between two splits of 51,070 rows, not a sign of a problem, and not used for anything.
-# - **On test the tuned XGBoost is 0.0064 AUC ahead (0.7315), more than the 0.005 margin it
+# - **On test the tuned XGBoost is 0.0065 AUC ahead (0.7315), more than the 0.005 margin it
 #   was 0.0049 behind on validation.** That does not change the choice: the selection rule
 #   was applied on validation, and re-choosing after looking at test would turn the test set
 #   into a second validation set and bias every number reported here. It is recorded as
