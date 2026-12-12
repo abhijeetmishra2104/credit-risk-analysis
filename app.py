@@ -161,7 +161,13 @@ if st.button("🔍 Assess Credit Risk"):
     c1, c2, c3 = st.columns(3)
     c1.metric("Default Probability", round(prob, 3))
     c2.metric("CIBIL Score", cibil)
-    c3.success(decision.label)
+    # Box colour follows severity: success / info / warning / error
+    getattr(c3, decision.severity)(decision.label)
+    if decision.reasons:
+        c3.markdown(
+            "**Policy knock-out reasons:**\n"
+            + "\n".join(f"- {reason}" for reason in decision.reasons)
+        )
 
     st.markdown("---")
     st.subheader("🧠 Model Explainability (SHAP)")
