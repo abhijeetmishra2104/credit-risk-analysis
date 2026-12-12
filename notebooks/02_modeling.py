@@ -238,3 +238,157 @@ age_auc
 # - **Final feature set (13):** Age, Income, LoanAmount, CreditScore, MonthsEmployed,
 #   NumCreditLines, LoanTerm, DTIRatio, Education, EmploymentType, HasMortgage, LoanPurpose,
 #   HasCoSigner. Section 11 re-runs the 62+ check on the final model.
+
+# %% [markdown]
+# ## 3. Baselines and a tuned XGBoost (item 9)
+#
+# All models use the 13 features fixed in section 2, are fitted on train and compared on
+# validation.
+#
+# - **Baseline A: logistic regression.** StandardScaler on numerics, one-hot categoricals
+#   (`drop="if_binary"`, `handle_unknown="ignore"`), `max_iter=2000`, no class weights.
+# - **Baseline B: WoE scorecard.** Every feature replaced by its weight of evidence
+#   (`credit_risk.woe`), then logistic regression: the classic bank scorecard.
+# - **XGBoost, legacy settings** (300 trees, depth 5, learning rate 0.05): the original
+#   notebook's model on the new features, for reference.
+# - **XGBoost, tuned.** One-hot categoricals, numerics unscaled. `RandomizedSearchCV`, 30
+#   candidates, stratified 3-fold CV on train, scored by ROC-AUC, seed 42.
+#
+# **Selection rule (fixed in advance):** choose the model with the highest validation AUC,
+# unless baseline A or B is within 0.005 AUC of it; then choose that simpler model (the
+# better of the two if both are), because it is easier to interpret and to take through
+# model-risk and regulatory review.
+
+# %%
+from scipy.stats import loguniform, randint, uniform
+from sklearn.model_selection import RandomizedSearchCV, StratifiedKFold
+
+from credit_risk.woe import make_scorecard
+
+X_train, y_train = xy(train, FEATURES)
+candidates = {}
+
+candidates["A: logistic regression"] = logistic_pipeline(FEATURES).fit(X_train, y_train)
+candidates["B: WoE scorecard"] = make_scorecard().fit(X_train, y_train)
+candidates["XGBoost, legacy settings"] = fit(xgb_pipeline, FEATURES, **LEGACY_XGB_PARAMS)
+
+search_space = {
+    "model__n_estimators": randint(200, 1001),
+    "model__max_depth": randint(2, 8),
+    "model__learning_rate": loguniform(0.01, 0.2),
+    "model__subsample": uniform(0.6, 0.4),
+    "model__colsample_bytree": uniform(0.5, 0.5),
+    "model__min_child_weight": randint(1, 51),
+    "model__reg_lambda": loguniform(0.1, 20),
+    "model__gamma": uniform(0, 5),
+}
+# One XGBoost thread per fit and 8 fits in parallel: avoids oversubscribing the CPU.
+search = RandomizedSearchCV(
+    xgb_pipeline(FEATURES, n_jobs=1), search_space, n_iter=30, scoring="roc_auc",
+    cv=StratifiedKFold(3, shuffle=True, random_state=SEED), n_jobs=-1,
+    random_state=SEED, refit=True,
+)
+t0 = time.time()
+search.fit(X_train, y_train)
+search_minutes = (time.time() - t0) / 60
+cv = pd.DataFrame(search.cv_results_)
+best = cv.loc[search.best_index_]
+best_params = {k.removeprefix("model__"): v for k, v in search.best_params_.items()}
+best_params = {k: (int(v) if isinstance(v, (np.integer, int)) else float(v))
+               for k, v in best_params.items()}
+cv_auc_mean, cv_auc_std = float(best["mean_test_score"]), float(best["std_test_score"])
+print(f"search: 30 candidates x 3 folds on all {len(X_train):,} training rows "
+      f"in {search_minutes:.1f} min")
+print(f"best CV AUC {cv_auc_mean:.4f} ± {cv_auc_std:.4f} (std over 3 folds)")
+print(json.dumps(best_params, indent=1))
+candidates["XGBoost, tuned"] = search.best_estimator_
+
+# %%
+top = (cv.sort_values("rank_test_score").head(10)
+       [["rank_test_score", "mean_test_score", "std_test_score"]
+        + [c for c in cv.columns if c.startswith("param_")]])
+top.columns = [c.removeprefix("param_model__") for c in top.columns]
+top
+
+# %% [markdown]
+# ### Class imbalance: `scale_pos_weight` (item 8)
+#
+# No oversampling, undersampling or SMOTE. Re-weighting the classes changes the prior the
+# model learns, so its outputs stop being real default probabilities, which expected loss
+# and pricing need. The check: the tuned settings refitted with `scale_pos_weight` equal to
+# the negative/positive ratio on train.
+
+# %%
+spw = float((y_train == 0).sum() / (y_train == 1).sum())
+weighted = fit(xgb_pipeline, FEATURES, **{**best_params, "scale_pos_weight": spw})
+imbalance = pd.DataFrame([
+    evaluate("imbalance", "scale_pos_weight=1", "XGBoost, tuned", candidates["XGBoost, tuned"],
+             FEATURES),
+    evaluate("imbalance", f"scale_pos_weight={spw:.2f}", "XGBoost, tuned", weighted, FEATURES),
+]).set_index("variant")[["roc_auc", "pr_auc", "ks", "brier", "log_loss", "ece"]]
+print(f"negatives per positive on train: {spw:.4f}")
+imbalance
+
+# %% [markdown]
+# **Imbalance decision: keep `scale_pos_weight=1`.** Weighting the positives by 7.61 leaves
+# ranking unchanged (AUC 0.7243 → 0.7238, PR-AUC 0.2860 → 0.2856) but destroys calibration:
+# Brier 0.0939 → 0.2087, log loss 0.3233 → 0.6046, ECE 0.0041 → 0.3213. The weighted model's
+# "probabilities" are no longer default rates. Imbalance is handled where it belongs: in the
+# cost-based threshold (section 7) and in metrics that hold up under imbalance (PR-AUC, KS,
+# the gains table), not by distorting the training prior.
+
+# %% [markdown]
+# ## 4. Model comparison on validation and selection
+
+# %%
+selection = pd.DataFrame([
+    evaluate("model selection", "final features", name, pipe, FEATURES)
+    for name, pipe in candidates.items()
+]).set_index("model")
+selection[["roc_auc", "gini", "ks", "pr_auc", "pr_auc_baseline", "brier", "log_loss", "ece"]]
+
+# %%
+SIMPLE = ["A: logistic regression", "B: WoE scorecard"]
+best_auc_model = selection["roc_auc"].idxmax()
+best_auc = selection.loc[best_auc_model, "roc_auc"]
+close_simple = selection.loc[SIMPLE][selection.loc[SIMPLE, "roc_auc"] >= best_auc - 0.005]
+chosen_name = (close_simple["roc_auc"].idxmax() if len(close_simple) else best_auc_model)
+chosen = candidates[chosen_name]
+print(f"highest validation AUC: {best_auc_model} ({best_auc:.4f})")
+for name in SIMPLE:
+    gap = best_auc - selection.loc[name, "roc_auc"]
+    print(f"  {name}: {selection.loc[name, 'roc_auc']:.4f}, gap {gap:.4f} "
+          f"({'within' if gap <= 0.005 else 'outside'} 0.005)")
+print(f"chosen model: {chosen_name}")
+
+pd.DataFrame(comparison_rows).to_csv(REPORTS / "model_comparison.csv", index=False)
+
+# %% [markdown]
+# **Selection: B, the WoE scorecard.** Tuned XGBoost has the highest validation AUC
+# (0.7243; CV 0.7244 ± 0.0007 on train), and the scorecard is 0.0049 behind (0.7194), inside
+# the 0.005 margin fixed before the numbers were seen; logistic regression on raw features is
+# 0.0082 behind and outside it. The call is close to the line, and the rule is followed as
+# written: that is what a pre-registered rule is for.
+#
+# What the choice costs and buys, on validation: XGBoost is ahead on PR-AUC (0.2860 vs
+# 0.2719) and KS (0.3255 vs 0.3176). The scorecard is one coefficient per feature on binned
+# values, can be published as a points table (section 8), is exactly additive (its
+# explanations are exact, not approximations), and is the model form credit model-risk teams
+# and regulators review routinely. The WoE binning also captures the curved Income effect
+# that plain logistic regression misses (0.7194 vs 0.7161).
+
+# %%
+card = candidates["B: WoE scorecard"]
+coef_table = pd.DataFrame({
+    "coefficient": card.named_steps["model"].coef_[0],
+    "IV (train)": [card.named_steps["preprocessor"].iv_[f] for f in FEATURES],
+    "bins": [len(card.named_steps["preprocessor"].bins_[f]["labels"]) for f in FEATURES],
+}, index=FEATURES)
+print(f"intercept: {card.named_steps['model'].intercept_[0]:.4f}")
+coef_table.sort_values("IV (train)", ascending=False).round(4)
+
+# %% [markdown]
+# Every coefficient except LoanTerm's is close to −1, which is what a well-behaved WoE
+# scorecard looks like: a WoE value is already the feature's log-odds contribution, so the
+# regression mostly confirms it (the sign is negative because WoE = ln(%good/%bad) and the
+# model predicts default). LoanTerm, with no signal in EDA, gets a coefficient near 0.
