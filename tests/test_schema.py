@@ -50,8 +50,57 @@ def test_schema_file_is_up_to_date_with_training_data(schema, training_df):
     )
     builder = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(builder)
-    fresh = builder.build_schema(training_df, ROOT / "Loan_default.csv")
+    fresh = builder.build_schema(training_df, ROOT / "Loan_default.csv",
+                                 builder.excluded_from_meta())
     assert fresh == {**schema, "generated_at": None}
+
+
+def _builder():
+    spec = importlib.util.spec_from_file_location(
+        "build_feature_schema", ROOT / "scripts" / "build_feature_schema.py"
+    )
+    builder = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(builder)
+    return builder
+
+
+@pytest.fixture(scope="module")
+def small_df():
+    """Twenty training rows: enough to build a schema quickly."""
+    import pandas as pd
+
+    return pd.read_csv(ROOT / "Loan_default.csv", nrows=20).drop(columns=["LoanID"])
+
+
+def test_excluded_features_are_left_out_and_recorded(small_df):
+    builder = _builder()
+    out = builder.build_schema(small_df, ROOT / "Loan_default.csv",
+                               exclude=["InterestRate", "MaritalStatus"])
+    names = [f["name"] for f in out["features"]]
+    assert "InterestRate" not in names and "MaritalStatus" not in names
+    assert len(names) == small_df.shape[1] - 1 - 2  # minus target and the two excluded
+    assert out["excluded_features"] == ["InterestRate", "MaritalStatus"]
+
+
+def test_no_exclusion_adds_no_key(small_df):
+    out = _builder().build_schema(small_df, ROOT / "Loan_default.csv")
+    assert "excluded_features" not in out
+
+
+def test_excluding_an_unknown_column_fails(small_df):
+    with pytest.raises(KeyError, match="NotAColumn"):
+        _builder().build_schema(small_df, ROOT / "Loan_default.csv", exclude=["NotAColumn"])
+
+
+def test_exclusions_read_from_model_metadata(tmp_path):
+    import json
+
+    meta = tmp_path / "model_meta.json"
+    meta.write_text(json.dumps({"dropped_features": {"LoanID": "id", "HasDependents": "x",
+                                                     "InterestRate": "y"}}))
+    builder = _builder()
+    assert builder.excluded_from_meta(meta) == ["HasDependents", "InterestRate"]
+    assert builder.excluded_from_meta(tmp_path / "missing.json") == []
 
 
 def test_numeric_defaults_lie_inside_training_range(schema):
