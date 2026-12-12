@@ -50,6 +50,8 @@ from credit_risk.plotting import PRIMARY, REFERENCE, SERIES, apply_style, save
 
 # sklearn 1.6.1 passes a solver option newer SciPy no longer knows; harmless.
 warnings.filterwarnings("ignore", message="Unknown solver options: iprint")
+# shap's summary plot draws jitter from NumPy's global RNG, seeded above; harmless.
+warnings.filterwarnings("ignore", message="The NumPy global RNG was seeded")
 apply_style()
 pd.set_option("display.width", 160, "display.precision", 4, "display.max_columns", 30)
 np.random.seed(SEED)
@@ -677,3 +679,369 @@ points.loc[["Age", "Income", "EmploymentType"]].round(3)
 # The points table reproduces the unclipped Risk Score to 2.84e-13 points: a loan officer can
 # score an application by hand (base 599.72 points; e.g. age ≤ 23 costs 86.959 points, age
 # over 64 adds 114.624, income ≤ 28,434 costs 94.817).
+
+# %% [markdown]
+# ## 8. Final evaluation on the test split (items 8, 14b)
+#
+# Everything is now fixed: features (section 2), model (section 4), calibration (section 5),
+# threshold (section 6), score scale and bands (section 7). The test split is scored **once**,
+# here. Nothing below feeds back into a choice.
+#
+# Every candidate model is reported for context: the chosen scorecard with its Platt
+# calibration, the others with their own probabilities. PR-AUC is shown next to its
+# random-score baseline, the test default rate.
+
+# %%
+y_test = test[TARGET].to_numpy()
+pd_test = calibrator.predict(margin(chosen, test[FEATURES]))
+test_rows = []
+for name, pipe in candidates.items():
+    p = pd_test if name == chosen_name else pipe.predict_proba(test[FEATURES])[:, 1]
+    test_rows.append({"model": name + (" (chosen, calibrated)" if name == chosen_name else ""),
+                      **score_metrics(y_test, p)})
+test_table = pd.DataFrame(test_rows).set_index("model")
+chosen_test_auc = test_table.filter(like="chosen", axis=0)["roc_auc"].iloc[0]
+print(f"test AUC gap, best model minus chosen scorecard: "
+      f"{test_table['roc_auc'].max() - chosen_test_auc:.4f}")
+test_table
+
+# %%
+from credit_risk.metrics import gains_table, threshold_metrics
+
+test_metrics = score_metrics(y_test, pd_test)
+at_threshold = threshold_metrics(y_test, pd_test, t_star)
+test_curve = profit_curve(y_test, pd_test, test, thresholds=[t_star, 1.0], **DEFAULT_ASSUMPTIONS)
+at_threshold["profit"] = float(test_curve["profit"].iloc[0])
+at_threshold["profit_approve_all"] = float(test_curve["profit"].iloc[1])
+at_threshold["profit_vs_approve_all"] = at_threshold["profit"] - at_threshold["profit_approve_all"]
+print(f"confusion matrix at t* = {t_star} (positive = declined as a predicted default):")
+print(pd.DataFrame([[at_threshold["tn"], at_threshold["fp"]],
+                    [at_threshold["fn"], at_threshold["tp"]]],
+                   index=["actual good", "actual default"],
+                   columns=["approved", "declined"]))
+pd.Series(at_threshold).drop(["tn", "fp", "fn", "tp"]).to_frame("test")
+
+# %%
+gains = gains_table(y_test, pd_test, n=10)
+gains.to_csv(REPORTS / "gains_table.csv", index=False)
+fig, ax = plt.subplots(figsize=(5.5, 4.5))
+ax.plot(np.r_[0, gains["cum_count_share"]], np.r_[0, gains["cum_capture_rate"]],
+        marker="o", color=PRIMARY, label="chosen model")
+ax.plot([0, 1], [0, 1], color=REFERENCE, linewidth=1, linestyle="--", label="random")
+ax.set_xlabel("share of applicants, highest PD first")
+ax.set_ylabel("share of all defaults captured")
+ax.set_title("Cumulative gains on test")
+ax.legend(loc="lower right")
+save(fig, "gains")
+plt.show()
+gains.round(4)
+
+# %% [markdown]
+# **Test results (chosen scorecard, calibrated).** ROC-AUC 0.7251, Gini 0.4502, KS 0.3282,
+# PR-AUC 0.2827 against a 0.1161 baseline, Brier 0.0941, log loss 0.3236, ECE 0.0033.
+#
+# - Test AUC is a little *higher* than validation AUC (0.7194): ordinary sampling variation
+#   between two splits of 51,070 rows, not a sign of a problem, and not used for anything.
+# - **On test the tuned XGBoost is 0.0064 AUC ahead (0.7315), more than the 0.005 margin it
+#   was 0.0049 behind on validation.** That does not change the choice: the selection rule
+#   was applied on validation, and re-choosing after looking at test would turn the test set
+#   into a second validation set and bias every number reported here. It is recorded as
+#   information for the next model review: the gap is small but consistent, and XGBoost is
+#   the challenger to watch.
+# - At t\* = 0.245: 90.77% of test applicants approved; the default rate among approved loans
+#   is 9.41% (portfolio 11.61%). 26.49% of defaulters are declined (recall), and 33.34% of
+#   declined applicants would have defaulted (precision): with defaults this hard to separate,
+#   the profit-maximising policy declines only the clearest risks.
+# - Realised profit on test at t\*: 452.94M against 393.12M for approving everyone
+#   (+59.81M), in line with validation.
+# - **Gains:** the riskiest 10% of applicants contain 28.19% of all defaults (lift 2.8191) and
+#   the riskiest 30% contain 58.74%; the safest decile defaults at 2.70%.
+
+# %% [markdown]
+# ## 9. Fairness audit on test (item 13b)
+#
+# Dropped attributes can still be reflected in outcomes through the features that remain, so
+# outcomes are audited by group for attributes in the model (Age, Education) and out of it
+# (MaritalStatus, HasDependents). For each group: count, actual default rate, approval rate at
+# t\*, the share of *good* applicants approved (equal opportunity), and the default rate among
+# approved applicants. The **adverse impact ratio** (lowest approval rate ÷ highest) is
+# flagged below 0.8, the four-fifths rule.
+
+# %%
+from credit_risk.fairness import audit
+
+approved_test = pd_test <= t_star
+fairness = audit(test, {
+    "age band": age_band(test["Age"]).values,
+    "MaritalStatus": test["MaritalStatus"].values,
+    "HasDependents": test["HasDependents"].values,
+    "Education": test["Education"].values,
+}, y_test, approved_test)
+fairness.to_csv(REPORTS / "fairness.csv", index=False)
+fairness.round(4)
+
+# %%
+attrs = fairness["attribute"].unique()
+fig, axes = plt.subplots(1, len(attrs), figsize=(12, 3.8), sharey=True)
+for ax, attr in zip(axes, attrs):
+    part = fairness[fairness["attribute"] == attr]
+    x = np.arange(len(part))
+    ax.bar(x - 0.2, part["approval_rate"], width=0.38, color=PRIMARY, label="approval rate")
+    ax.bar(x + 0.2, part["default_rate"], width=0.38, color=SERIES[1],
+           label="actual default rate")
+    ax.set_xticks(x)
+    ax.set_xticklabels(part["group"], rotation=30, fontsize=7)
+    air = part["adverse_impact_ratio"].iloc[0]
+    ax.set_title(f"{attr}\nAIR {air:.3f}{' (below 0.8)' if air < 0.8 else ''}", fontsize=9)
+    ax.yaxis.set_major_formatter(plt.matplotlib.ticker.PercentFormatter(1, decimals=0))
+handles, labels = axes[0].get_legend_handles_labels()
+fig.suptitle(f"Approval and default rates by group on test (approve PD ≤ {t_star})")
+fig.tight_layout()
+fig.legend(handles, labels, loc="lower center", ncol=2, fontsize=8, bbox_to_anchor=(0.5, -0.06))
+save(fig, "fairness")
+plt.show()
+fairness.groupby("attribute", sort=False)[["adverse_impact_ratio", "flag_four_fifths"]].first()
+
+# %% [markdown]
+# **Interpretation.**
+# - **Age is flagged.** Applicants under 25 are approved at 70.16% against 99.86% for 62+, an
+#   adverse impact ratio of 0.7026, below 0.8. The flag is driven by risk the data does show:
+#   under-25s default at 21.04% against 4.81% for 62+, and even the under-25s who are
+#   approved default at 15.56%, so the uniform PD threshold is not approving young applicants
+#   who are as safe as older ones. But the *good* young applicants pay for the model's errors:
+#   only 75.04% of under-25s who would have repaid are approved, against 99.89% of 62+.
+# - **Attributes removed from the model show no disparity:** MaritalStatus AIR 0.9942,
+#   HasDependents 0.9969. As the EDA found, no remaining feature acts as a proxy for them.
+#   Education, which is in the model, is at 0.9487.
+# - **Is it justified?** Regulation B permits age in an empirically derived, statistically
+#   sound system as long as applicants 62+ are not disadvantaged, which section 10 confirms.
+#   A four-fifths flag is a prompt for review, not a verdict. In a real lender the next steps
+#   would be: document the business justification (Age is the strongest feature, worth 0.0559
+#   validation AUC); search for a less discriminatory alternative with similar accuracy (for
+#   example, capping Age's points or routing under-25s near the threshold to manual review);
+#   monitor approval rates by age band in production; and, because the data only contains
+#   approved loans' outcomes in a real portfolio, use reject inference before trusting the
+#   young-applicant default rates. On this synthetic data, the age effect was built in by the
+#   generator.
+
+# %% [markdown]
+# ## 10. Explanations: global SHAP and the 62+ check on the final model (item 15)
+#
+# SHAP values from `credit_risk.explain` on 2,000 validation rows, summed per original
+# feature and scaled into calibrated log-odds. For the scorecard they are exact:
+# contribution = a · coefficient · (WoE of the applicant's bin − average WoE).
+
+# %%
+from credit_risk.explain import make_explainer, shap_by_feature
+
+explainer = make_explainer(chosen)
+shap_rows = valid[FEATURES].sample(2000, random_state=SEED)
+contrib = shap_by_feature(chosen, explainer, shap_rows) * calibrator.a
+fig = plt.figure()
+shap.summary_plot(contrib.to_numpy(), shap_rows, feature_names=FEATURES, show=False,
+                  plot_size=(8, 5.5))
+plt.title("SHAP contributions on 2,000 validation applicants (calibrated log-odds)")
+save(plt.gcf(), "shap_summary")
+plt.show()
+
+# %%
+importance = contrib.abs().mean().sort_values(ascending=False).rename("mean |SHAP|")
+iv_train = pd.Series(chosen.named_steps["preprocessor"].iv_, name="IV (train)")
+ranks = pd.concat([importance, iv_train], axis=1)
+ranks["SHAP rank"] = ranks["mean |SHAP|"].rank(ascending=False).astype(int)
+ranks["IV rank"] = ranks["IV (train)"].rank(ascending=False).astype(int)
+rank_rho = stats.spearmanr(ranks["mean |SHAP|"], ranks["IV (train)"]).statistic
+fig, ax = plt.subplots(figsize=(6.5, 4.5))
+ax.barh(importance.index[::-1], importance.values[::-1], color=PRIMARY, height=0.6)
+ax.set_xlabel("mean |contribution| (calibrated log-odds)")
+ax.set_title("Global feature importance, validation")
+ax.grid(axis="y", visible=False)
+save(fig, "shap_importance")
+plt.show()
+print(f"Spearman rank correlation between mean |SHAP| and IV: {rank_rho:.4f}")
+ranks.round(4)
+
+# %%
+age_final = contrib.loc[shap_rows["Age"] >= 62, "Age"]
+age_final_all = (shap_by_feature(chosen, explainer, valid.loc[valid["Age"] >= 62, FEATURES])
+                 ["Age"] * calibrator.a)
+print(f"final model, all {len(age_final_all):,} validation applicants aged 62+: "
+      f"mean Age contribution {age_final_all.mean():+.4f}, "
+      f"largest {age_final_all.max():+.4f} (calibrated log-odds)")
+assert age_final_all.max() <= 0, "Age raises the predicted risk of an applicant aged 62+"
+
+# %% [markdown]
+# **Explanations.** In the summary plot each dot is an applicant; the scorecard's contributions
+# are steps (one value per bin), so they stack in columns. Categorical features have no
+# numeric order and are drawn in grey.
+# - The mean-|SHAP| ranking agrees closely with the IV ranking from EDA (Spearman rank
+#   correlation 0.9835). Age is first on both (0.4975 log-odds; IV 0.2875).
+# - The two disagree on Income: second by IV but fourth by SHAP. IV rewards a large
+#   separation anywhere, and Income's effect is concentrated in the lowest-income decile, so
+#   it matters a lot for a few applicants and little for most; mean |SHAP| averages over all
+#   applicants. MonthsEmployed is the reverse: a steady effect across its whole range.
+# - LoanTerm contributes 0.0001 on average, consistent with its near-zero IV and coefficient.
+# - **62+ check on the final model:** for all 7,806 validation applicants aged 62+, Age's
+#   contribution is negative (mean −0.8295, largest −0.7567 calibrated log-odds). Age never
+#   raises an older applicant's predicted risk. Because the scorecard's Age effect is a
+#   monotone WoE step function, this holds for every applicant aged 62 or over, not just for
+#   the sample.
+
+# %% [markdown]
+# ## 11. Stability: PSI (item 14b)
+#
+# Population stability index, PSI = Σ (actual% − expected%) · ln(actual% / expected%) over
+# bins of the expected (training) distribution. Reading: < 0.1 stable, 0.1–0.25 monitor,
+# > 0.25 investigate.
+#
+# (i) Train vs test score PSI should be close to 0 (random split) and shows the code works.
+# (ii) A **simulated drift** on a copy of test: Income × 0.8 and CreditScore − 30.
+
+# %%
+from credit_risk.metrics import psi, psi_reading
+
+score_train = pd_to_score(calibrator.predict(margin(chosen, train[FEATURES])), scale)
+score_test = pd_to_score(pd_test, scale)
+score_edges = np.quantile(score_train, np.linspace(0, 1, 11)[1:-1])
+score_psi = psi(score_train, score_test, edges=score_edges)
+print(f"Risk Score PSI, train vs test: {score_psi:.6f} ({psi_reading(score_psi)})")
+
+
+def feature_psi(expected: pd.DataFrame, actual: pd.DataFrame) -> pd.Series:
+    out = {}
+    for f in FEATURES:
+        if f in NUMERIC:
+            out[f] = psi(expected[f], actual[f])
+        else:  # categorical: one bin per training level
+            levels = {lvl: i for i, lvl in enumerate(sorted(expected[f].unique()))}
+            out[f] = psi(expected[f].map(levels), actual[f].map(levels).fillna(-1),
+                         edges=np.arange(len(levels) - 1) + 0.5)
+    return pd.Series(out)
+
+
+drifted = test.copy()
+drifted["Income"] = (drifted["Income"] * 0.8).round().astype(int)
+drifted["CreditScore"] = drifted["CreditScore"] - 30
+score_drift = pd_to_score(calibrator.predict(margin(chosen, drifted[FEATURES])), scale)
+psi_table = pd.DataFrame({
+    "PSI test vs train": feature_psi(train, test),
+    "PSI drifted test vs train": feature_psi(train, drifted),
+})
+psi_table.loc["Risk Score"] = [score_psi, psi(score_train, score_drift, edges=score_edges)]
+psi_table["reading after drift"] = psi_table["PSI drifted test vs train"].map(psi_reading)
+psi_table.round(5)
+
+# %% [markdown]
+# **Stability.**
+# - Train vs test: Risk Score PSI 0.000151 and every feature PSI at most 0.00045, all
+#   "stable", as expected for a random split; the code works.
+# - Simulated drift: Income × 0.8 gives an Income PSI of 2.3603 ("investigate"); CreditScore
+#   − 30 gives 0.06805 (still "stable": a 30-point shift is small against CreditScore's
+#   range). The **Risk Score PSI is only 0.01812**: a large shift in one input can
+#   leave the score distribution looking stable when that input's effect is concentrated in
+#   one region (Income matters mostly in its lowest decile). Production monitoring therefore
+#   tracks every feature's PSI as well as the score's. The training score decile edges and
+#   each feature's reference distribution are saved in the model metadata for that.
+
+# %% [markdown]
+# ## 12. Save the model, its metadata and the reports
+#
+# `artifacts/model.joblib` is the fitted scorecard pipeline (uncalibrated; the Platt
+# parameters are in the metadata). `artifacts/model_meta.json` holds everything else the app
+# and monitoring need. After this notebook runs, regenerate the app's form with
+# `python scripts/build_feature_schema.py`, which reads the dropped features from the metadata.
+
+# %%
+import os
+import subprocess
+
+import joblib
+from sklearn.model_selection import cross_val_score
+
+cv_chosen = cross_val_score(make_scorecard(), X_train, y_train, scoring="roc_auc",
+                            cv=StratifiedKFold(3, shuffle=True, random_state=SEED))
+print(f"chosen model, 3-fold CV AUC on train: {cv_chosen.mean():.4f} ± {cv_chosen.std():.4f}")
+
+git_env = {k: v for k, v in os.environ.items() if not k.startswith("Malloc")}
+git_sha = subprocess.run(["git", "rev-parse", "--short", "HEAD"], cwd=ROOT, env=git_env,
+                         capture_output=True, text=True).stdout.strip() or "nogit"
+now = datetime.now(timezone.utc)
+woe_step, lr_step = chosen.named_steps["preprocessor"], chosen.named_steps["model"]
+
+
+def jsonable(d):
+    return json.loads(pd.Series(d).to_json()) if isinstance(d, dict) else d
+
+
+feature_reference = {}
+for f in FEATURES:
+    if f in NUMERIC:
+        feature_reference[f] = {"type": "numeric", "decile_edges":
+                                np.quantile(train[f], np.linspace(0, 1, 11)[1:-1]).tolist()}
+    else:
+        feature_reference[f] = {"type": "categorical", "level_shares":
+                                train[f].value_counts(normalize=True).sort_index().to_dict()}
+
+meta = {
+    "model_version": f"{now:%Y%m%d}-{git_sha}",
+    "trained_at": now.isoformat(timespec="seconds"),
+    "data": {**data_info, "split": {**SPLIT_FRACTIONS, "seed": SEED, "stratified": True},
+             "split_rows": {"train": len(train), "valid": len(valid), "test": len(test)}},
+    "features": FEATURES,
+    "dropped_features": dropped_features,
+    "model": {
+        "type": "WoE scorecard",
+        "estimator": "LogisticRegression",
+        "pipeline": "Pipeline(preprocessor=WoEBinner, model=LogisticRegression)",
+        "params": {"woe": woe_step.get_params(), "logistic": {
+            k: v for k, v in lr_step.get_params().items() if k in ("C", "max_iter", "solver")}},
+        "coefficients": dict(zip(FEATURES, map(float, lr_step.coef_[0]))),
+        "intercept": float(lr_step.intercept_[0]),
+        "cv_auc_mean": float(cv_chosen.mean()),
+        "cv_auc_std": float(cv_chosen.std()),
+        "selection": {
+            "rule": "highest validation AUC unless a simpler model (logistic or WoE "
+                    "scorecard) is within 0.005 AUC",
+            "valid_auc": selection["roc_auc"].to_dict(),
+            "chosen": chosen_name,
+            "runner_up": {"name": "XGBoost, tuned", "params": best_params,
+                          "cv_auc_mean": cv_auc_mean, "cv_auc_std": cv_auc_std},
+        },
+    },
+    "calibration": calibrator.to_dict(),
+    "score_scaling": scale.to_dict(),
+    "decision": {
+        "threshold_pd": t_star,
+        "assumptions": DEFAULT_ASSUMPTIONS,
+        "sensitivity": sensitivity.to_dict(orient="records"),
+        "bands": bands,
+    },
+    "metrics": {
+        "valid": {**valid_metrics, **{k: v for k, v in
+                                      threshold_metrics(y_valid, pd_valid, t_star).items()}},
+        "test": {**test_metrics, **at_threshold},
+    },
+    "monitoring": {"score_decile_edges": score_edges.tolist(),
+                   "feature_reference": feature_reference},
+    "versions": {"python": platform.python_version(), "sklearn": sklearn.__version__,
+                 "xgboost": xgboost.__version__, "shap": shap.__version__,
+                 "pandas": pd.__version__, "numpy": np.__version__},
+}
+
+ARTIFACTS.mkdir(exist_ok=True)
+joblib.dump(chosen, ARTIFACTS / "model.joblib")
+(ARTIFACTS / "model_meta.json").write_text(json.dumps(meta, indent=2, default=float) + "\n")
+report = {
+    "model_version": meta["model_version"],
+    "chosen_model": chosen_name,
+    "threshold_pd": t_star,
+    "test": {"chosen": {**test_metrics, **at_threshold},
+             "all_models": test_table.to_dict(orient="index")},
+    "valid": {"chosen": meta["metrics"]["valid"]},
+}
+(REPORTS / "metrics.json").write_text(json.dumps(report, indent=2, default=float) + "\n")
+pd.DataFrame(comparison_rows).to_csv(REPORTS / "model_comparison.csv", index=False)
+print("saved:", ", ".join(str(p.relative_to(ROOT)) for p in [
+    ARTIFACTS / "model.joblib", ARTIFACTS / "model_meta.json", REPORTS / "metrics.json",
+    REPORTS / "model_comparison.csv", REPORTS / "gains_table.csv", REPORTS / "fairness.csv",
+    REPORTS / "scorecard_points.csv"]))
