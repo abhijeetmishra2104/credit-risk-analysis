@@ -1,3 +1,6 @@
+import os
+from pathlib import Path
+
 import streamlit as st
 import pandas as pd
 import joblib
@@ -9,21 +12,37 @@ from reportlab.platypus import SimpleDocTemplate, Paragraph, Image
 from reportlab.lib.styles import getSampleStyleSheet
 from reportlab.lib.pagesizes import A4
 
+from credit_risk.policy import decide
+from credit_risk.schema import features_in_section, load_schema, to_model_frame
+
+# ---------------- PATHS ----------------
+# Resolve files from the app's folder so it runs from any working directory.
+BASE_DIR = Path(__file__).resolve().parent
+MODEL_PATH = BASE_DIR / "credit_model.pkl"
+DATA_PATH = BASE_DIR / "Loan_default.csv"
+SCHEMA_PATH = BASE_DIR / "artifacts" / "feature_schema.json"
+LOGO_PATH = BASE_DIR / "bank_logo.png"
+DB_PATH = Path(os.environ.get("CREDIT_DB_PATH", BASE_DIR / "credit_history.db"))
+
 # ---------------- CONFIG ----------------
 st.set_page_config(page_title="Industrial Credit Risk System", layout="wide")
 
 # ---------------- LOAD MODEL ----------------
-model = joblib.load("credit_model.pkl")
+model = joblib.load(MODEL_PATH)
+
+# ---------------- LOAD SCHEMA ----------------
+# Feature types, training ranges, defaults and labels, generated from the
+# training data by scripts/build_feature_schema.py.
+schema = load_schema(SCHEMA_PATH)
 
 # ---------------- LOAD DATA ----------------
-df = pd.read_csv("Loan_default.csv")
+# Only used as the SHAP background sample.
+df = pd.read_csv(DATA_PATH)
 if "LoanID" in df.columns:
     df = df.drop(columns=["LoanID"])
 
-feature_cols = df.drop(columns=["Default"]).columns
-
 # ---------------- DATABASE ----------------
-conn = sqlite3.connect("credit_history.db", check_same_thread=False)
+conn = sqlite3.connect(DB_PATH, check_same_thread=False)
 cur = conn.cursor()
 
 cur.execute("""
@@ -43,16 +62,6 @@ def calculate_cibil(prob):
     score = int(900 - (prob * 600))
     return max(300, min(score, 900))
 
-def decision_from_score(score):
-    if score >= 750:
-        return "LOW RISK – APPROVED"
-    elif score >= 650:
-        return "MEDIUM RISK – HIGH INTEREST"
-    elif score >= 550:
-        return "HIGH RISK – LOW LIMIT"
-    else:
-        return "VERY HIGH RISK – REJECTED"
-
 # ---------------- PDF ----------------
 def generate_pdf(name, prob, cibil, decision):
     file_name = f"{name}_credit_report.pdf"
@@ -60,7 +69,7 @@ def generate_pdf(name, prob, cibil, decision):
     styles = getSampleStyleSheet()
 
     content = [
-        Image("bank_logo.png", width=120, height=60),
+        Image(str(LOGO_PATH), width=120, height=60),
         Paragraph("<b>CREDIT RISK ASSESSMENT REPORT</b>", styles["Title"]),
         Paragraph(f"Applicant Name: {name}", styles["Normal"]),
         Paragraph(f"Default Probability: {round(prob, 3)}", styles["Normal"]),
@@ -78,71 +87,57 @@ st.caption("Pipeline ML • Bank Policy Rules • SHAP Explainability")
 
 name = st.text_input("Applicant Name")
 
+SECTION_TITLES = {
+    "personal": "👤 Personal Details",
+    "loan": "💰 Loan Details",
+    "credit": "🧾 Credit & Employment Details",
+}
+
+
+def feature_widget(feature):
+    """Render the input for one schema feature, typed and bounded by the training data."""
+    key = f"feat_{feature['name']}"
+    help_text = feature.get("help", "")
+    if feature["widget"] == "select":
+        options = feature["options"]
+        return st.selectbox(
+            feature["label"],
+            options,
+            index=options.index(feature["default"]),
+            help=help_text,
+            key=key,
+        )
+    # Streamlit infers int or float from the argument types, so cast all four
+    # to the training dtype: an all-int call would make DTIRatio integer-only.
+    cast = float if feature["dtype"].startswith("float") else int
+    return st.number_input(
+        feature["label"],
+        min_value=cast(feature["min"]),
+        max_value=cast(feature["max"]),
+        value=cast(feature["default"]),
+        step=cast(feature["step"]),
+        format=feature.get("format"),
+        help=f"{help_text} Training data range: {feature['min']}–{feature['max']}.",
+        key=key,
+    )
+
+
 input_data = {}
-
-st.markdown("---")
-st.subheader("👤 Personal Details")
-
-for col in feature_cols:
-    if col.lower() == "age":
-        input_data[col] = st.number_input(
-            "Age (Years)",
-            min_value=18,
-            max_value=100,
-            step=1,
-            value=30
-        )
-
-st.markdown("---")
-st.subheader("💰 Loan Details")
-
-for col in feature_cols:
-    col_l = col.lower()
-    if "loan" in col_l and "amount" in col_l:
-        input_data[col] = st.number_input(
-            "Loan Amount (in Lakhs)",
-            min_value=0.0,
-            step=0.1,
-            value=5.0
-        )
-    elif "interest" in col_l:
-        input_data[col] = st.number_input(
-            "Interest Rate (% p.a.)",
-            min_value=0.0,
-            step=0.1,
-            value=10.0
-        )
-    elif "tenure" in col_l:
-        input_data[col] = st.number_input(
-            "Loan Tenure (Years)",
-            min_value=1,
-            max_value=40,
-            step=1,
-            value=5
-        )
-
-st.markdown("---")
-st.subheader("🧾 Credit & Employment Details")
-
-for col in feature_cols:
-    if col not in input_data:
-        if df[col].dtype == "object":
-            input_data[col] = st.selectbox(
-                col.replace("_", " "),
-                sorted(df[col].dropna().unique())
-            )
-        else:
-            input_data[col] = st.number_input(
-                col.replace("_", " "),
-                step=1,
-                value=0
-            )
+for section in schema["sections"]:
+    st.markdown("---")
+    st.subheader(SECTION_TITLES[section])
+    for feature in features_in_section(schema, section):
+        input_data[feature["name"]] = feature_widget(feature)
 
 # ---------------- ASSESS ----------------
 if st.button("🔍 Assess Credit Risk"):
 
-    # Create input dataframe
-    input_df = pd.DataFrame([input_data])
+    # Model input: one row in training column order and dtypes
+    try:
+        input_df = to_model_frame(input_data, schema)
+    except ValueError as err:
+        st.error(str(err))
+        st.stop()
 
     # 1️⃣ ML Prediction
     prob = model.predict_proba(input_df)[0][1]
@@ -150,25 +145,13 @@ if st.button("🔍 Assess Credit Risk"):
     # 2️⃣ Convert to CIBIL
     cibil = calculate_cibil(prob)
 
-    # 3️⃣ Read key inputs safely
-    credit_score = input_data.get("CreditScore", 999)
-    income = input_data.get("Income", 999)        # income in lakhs
-    past_defaults = input_data.get("PastDefaults", 0)
-
-    # 4️⃣ BANK POLICY OVERRIDES
-    if credit_score < 500:
-        decision = "VERY HIGH RISK – REJECTED (Low Credit Score)"
-    elif income < 2:
-        decision = "VERY HIGH RISK – REJECTED (Low Income)"
-    elif past_defaults >= 2:
-        decision = "VERY HIGH RISK – REJECTED (Multiple Past Defaults)"
-    else:
-        decision = decision_from_score(cibil)
+    # 3️⃣ Bank policy knock-outs, then the score band (credit_risk.policy)
+    decision = decide(input_data, cibil)
 
     # Save history
     cur.execute(
         "INSERT INTO history (name, probability, cibil, decision) VALUES (?, ?, ?, ?)",
-        (name, prob, cibil, decision)
+        (name, prob, cibil, decision.label)
     )
     conn.commit()
 
@@ -178,7 +161,13 @@ if st.button("🔍 Assess Credit Risk"):
     c1, c2, c3 = st.columns(3)
     c1.metric("Default Probability", round(prob, 3))
     c2.metric("CIBIL Score", cibil)
-    c3.success(decision)
+    # Box colour follows severity: success / info / warning / error
+    getattr(c3, decision.severity)(decision.label)
+    if decision.reasons:
+        c3.markdown(
+            "**Policy knock-out reasons:**\n"
+            + "\n".join(f"- {reason}" for reason in decision.reasons)
+        )
 
     st.markdown("---")
     st.subheader("🧠 Model Explainability (SHAP)")
@@ -221,7 +210,7 @@ if st.button("🔍 Assess Credit Risk"):
 
     
     st.markdown("---")
-    pdf_file = generate_pdf(name, prob, cibil, decision)
+    pdf_file = generate_pdf(name, prob, cibil, decision.label)
     with open(pdf_file, "rb") as f:
         st.download_button("📄 Download Credit Report", f, file_name=pdf_file)
 

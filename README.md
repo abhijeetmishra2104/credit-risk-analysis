@@ -1,6 +1,6 @@
 # 🏦 Industrial Credit Risk Assessment System
 
-![Python](https://img.shields.io/badge/Python-3.11+-blue?style=for-the-badge&logo=python)
+![Python](https://img.shields.io/badge/Python-3.11--3.13-blue?style=for-the-badge&logo=python)
 ![Streamlit](https://img.shields.io/badge/Streamlit-1.54-red?style=for-the-badge&logo=streamlit)
 ![Scikit-Learn](https://img.shields.io/badge/Scikit--Learn-ML-orange?style=for-the-badge&logo=scikitlearn)
 ![SHAP](https://img.shields.io/badge/Explainable-AI-success?style=for-the-badge)
@@ -100,10 +100,18 @@ cd credit-risk-analysis
 
 ## 2️⃣ Create a Virtual Environment
 
+Python 3.11–3.13 is supported (3.12 recommended). With [uv](https://docs.astral.sh/uv/),
+which downloads Python 3.12 if needed:
+
+```bash
+uv venv --python 3.12 .venv
+source .venv/bin/activate
+```
+
 ### macOS / Linux
 
 ```bash
-python3 -m venv .venv
+python3.12 -m venv .venv
 source .venv/bin/activate
 ```
 
