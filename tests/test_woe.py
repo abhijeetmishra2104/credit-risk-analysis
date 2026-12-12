@@ -107,6 +107,17 @@ def test_scorecard_works_with_cross_validation(data):
     assert proba.shape == (5, 2)
 
 
+def test_scorecard_margin_matches_probability(data):
+    from scipy.special import logit
+
+    from credit_risk.models import margin
+
+    X, y = data
+    card = make_scorecard().fit(X, y)
+    assert list(card.named_steps) == ["preprocessor", "model"]
+    np.testing.assert_allclose(margin(card, X), logit(card.predict_proba(X)[:, 1]), atol=1e-8)
+
+
 @pytest.mark.parametrize(("iv", "label"), [(0.01, "useless"), (0.05, "weak"),
                                             (0.2, "medium"), (0.5, "strong")])
 def test_iv_strength(iv, label):
