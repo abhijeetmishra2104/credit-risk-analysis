@@ -150,3 +150,20 @@ def test_decision_box_matches_severity(app, severity):
     band_names = {label for label, _ in BAND_APPLICANTS.values()}
     others = [t for kind, ts in texts.items() if kind != severity for t in ts]
     assert not any(t in band_names for t in others), texts
+
+
+def test_reason_codes_listed_for_a_declined_applicant(app):
+    from credit_risk.schema import load_schema
+
+    _, inputs = BAND_APPLICANTS["error"]
+    at = assess(set_inputs(app, **inputs))
+    shown = "\n".join(md.value for md in at.markdown)
+    assert "Main factors that raised the risk" in shown
+    reasons = [line for line in shown.splitlines() if line[:2] in ("1.", "2.", "3.")]
+    assert len(reasons) == 3, shown
+    labels = [f["label"] for f in load_schema()["features"]]
+    assert all(any(line[3:].startswith(label) for label in labels) for line in reasons), reasons
+
+
+def test_app_does_not_read_the_training_data():
+    assert "Loan_default.csv" not in APP_PATH.read_text(encoding="utf-8")
