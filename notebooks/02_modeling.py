@@ -19,7 +19,7 @@
 # **Rules this notebook follows**
 # - Every choice (features, model, hyperparameters, calibration, threshold, score scaling)
 #   is made on **train or validation** data.
-# - The **test split is scored once**, in section 9, after every choice is fixed.
+# - The **test split is scored once**, in section 8, after every choice is fixed.
 # - Decision rules are written down *before* the numbers they apply to.
 
 # %%
@@ -101,7 +101,7 @@ dropped_features = {"LoanID": "identifier, not a borrower attribute"}
 # application is scored.
 #
 # **Decision rule (fixed in advance):** drop `InterestRate` from the model whatever the AUC
-# difference, report the cost, and keep using it in the profit calculation (section 7),
+# difference, report the cost, and keep using it in the profit calculation (section 6),
 # where it is the price that sets the profit on a good loan.
 #
 # Ablation: the original notebook's XGBoost settings and a logistic regression, each fitted
@@ -234,10 +234,10 @@ age_auc
 #   0.0570 (XGBoost), making it the most valuable feature in the model.
 # - Age still drives large differences between younger and older applicants
 #   (mean contribution +0.7452 for under-25s). Regulation B permits that in a validated
-#   model, but section 10 audits the resulting approval rates by age band.
+#   model, but section 9 audits the resulting approval rates by age band.
 # - **Final feature set (13):** Age, Income, LoanAmount, CreditScore, MonthsEmployed,
 #   NumCreditLines, LoanTerm, DTIRatio, Education, EmploymentType, HasMortgage, LoanPurpose,
-#   HasCoSigner. Section 11 re-runs the 62+ check on the final model.
+#   HasCoSigner. Section 10 re-runs the 62+ check on the final model.
 
 # %% [markdown]
 # ## 3. Baselines and a tuned XGBoost (item 9)
@@ -334,7 +334,7 @@ imbalance
 # ranking unchanged (AUC 0.7243 → 0.7238, PR-AUC 0.2860 → 0.2856) but destroys calibration:
 # Brier 0.0939 → 0.2087, log loss 0.3233 → 0.6046, ECE 0.0041 → 0.3213. The weighted model's
 # "probabilities" are no longer default rates. Imbalance is handled where it belongs: in the
-# cost-based threshold (section 7) and in metrics that hold up under imbalance (PR-AUC, KS,
+# cost-based threshold (section 6) and in metrics that hold up under imbalance (PR-AUC, KS,
 # the gains table), not by distorting the training prior.
 
 # %% [markdown]
@@ -372,7 +372,7 @@ pd.DataFrame(comparison_rows).to_csv(REPORTS / "model_comparison.csv", index=Fal
 #
 # What the choice costs and buys, on validation: XGBoost is ahead on PR-AUC (0.2860 vs
 # 0.2719) and KS (0.3255 vs 0.3176). The scorecard is one coefficient per feature on binned
-# values, can be published as a points table (section 8), is exactly additive (its
+# values, can be published as a points table (section 7), is exactly additive (its
 # explanations are exact, not approximations), and is the model form credit model-risk teams
 # and regulators review routinely. The WoE binning also captures the curved Income effect
 # that plain logistic regression misses (0.7194 vs 0.7161).
@@ -392,3 +392,288 @@ coef_table.sort_values("IV (train)", ascending=False).round(4)
 # scorecard looks like: a WoE value is already the feature's log-odds contribution, so the
 # regression mostly confirms it (the sign is negative because WoE = ln(%good/%bad) and the
 # model predicts default). LoanTerm, with no signal in EDA, gets a coefficient near 0.
+
+# %% [markdown]
+# ## 5. Calibration (item 11a)
+#
+# The chosen model's raw margin (log-odds from `decision_function`) on validation is
+# calibrated three ways, compared with **2-fold cross-fitting on validation** (fit on half A,
+# score half B, then the reverse), so no method is scored on the rows it was fitted to:
+# uncalibrated (σ(margin)), **Platt** (1-D logistic regression on the margin, C = 1e6) and
+# **isotonic** regression.
+#
+# **Rule (fixed in advance):** choose Platt unless isotonic improves the Brier score by more
+# than 1% relative. Platt keeps calibrated log-odds linear in the margin
+# (a · margin + b), so per-feature contributions times `a` still add up exactly to the
+# calibrated log-odds and the explanation matches the PD shown. Isotonic is a step function
+# and would break that.
+
+# %%
+from credit_risk.metrics import calibration_table, expected_calibration_error
+from credit_risk.models import margin
+from credit_risk.scoring import PlattCalibrator, cross_fit_predict
+from sklearn.metrics import brier_score_loss, log_loss
+
+y_valid = valid[TARGET].to_numpy()
+margin_valid = margin(chosen, valid[FEATURES])
+cal_pds = {m: cross_fit_predict(margin_valid, y_valid, m, n_folds=2, seed=SEED)
+           for m in ("uncalibrated", "platt", "isotonic")}
+cal_cmp = pd.DataFrame({
+    m: {"brier": brier_score_loss(y_valid, p), "log_loss": log_loss(y_valid, p),
+        "ece": expected_calibration_error(y_valid, p)}
+    for m, p in cal_pds.items()
+}).T
+cal_cmp["brier vs platt (relative)"] = cal_cmp["brier"] / cal_cmp.loc["platt", "brier"] - 1
+isotonic_gain = 1 - cal_cmp.loc["isotonic", "brier"] / cal_cmp.loc["platt", "brier"]
+CAL_METHOD = "isotonic" if isotonic_gain > 0.01 else "platt"
+print(f"isotonic Brier improvement over Platt: {isotonic_gain:+.4%} -> method: {CAL_METHOD}")
+cal_cmp.round(6)
+
+# %%
+fig, ax = plt.subplots(figsize=(5.5, 5))
+for color, (m, p) in zip(SERIES, cal_pds.items()):
+    t = calibration_table(y_valid, p, n_bins=10)
+    ax.plot(t["mean_pd"], t["default_rate"], marker="o", color=color, label=m)
+lim = max(ax.get_xlim()[1], ax.get_ylim()[1])
+ax.plot([0, lim], [0, lim], color=REFERENCE, linewidth=1, linestyle="--", label="perfect")
+ax.set_xlabel("mean predicted PD (10 quantile bins)")
+ax.set_ylabel("observed default rate")
+ax.set_title("Reliability on validation (2-fold cross-fitted)")
+ax.legend()
+save(fig, "calibration")
+plt.show()
+
+# %%
+assert CAL_METHOD == "platt", "isotonic would need a non-linear explanation path"
+calibrator = PlattCalibrator().fit(margin_valid, y_valid)
+pd_valid = calibrator.predict(margin_valid)
+print(f"Platt fitted on all validation rows: a = {calibrator.a:.6f}, b = {calibrator.b:.6f}")
+valid_metrics = score_metrics(y_valid, pd_valid)
+pd.Series(valid_metrics)
+
+# %% [markdown]
+# **Calibration decision: Platt.** Isotonic regression does not improve the Brier score; it is
+# 0.0643% *worse* than Platt out of fold (log loss 0.3262 vs 0.3256), well short of the 1%
+# gain it would need. The scorecard is already close to calibrated: uncalibrated and Platt
+# are equal to four decimals (Brier 0.0947, ECE 0.0032 vs 0.0031). Fitted on all validation
+# rows, Platt is nearly the identity (a = 0.995987, b = −0.004189), which is expected for a
+# logistic model trained on the true class prior. It is kept anyway: it costs nothing, pins
+# calibration to held-out data, and keeps the explanation exactly additive.
+
+# %% [markdown]
+# ## 6. Cost-based decision threshold (item 10)
+#
+# **Assumptions** (stored in the model metadata):
+# - **LGD = 0.45**, the Basel foundation-IRB loss given default for senior unsecured
+#   exposures; exposure at default is taken as the full loan amount (conservative).
+# - **Cost of funds = 4%** a year.
+# - **Average balance factor = 0.5**: an amortising loan's average outstanding balance is
+#   about half the original amount.
+#
+# A good loan earns `LoanAmount × (InterestRate/100 − cost of funds) × term/12 × 0.5`; a
+# default loses `0.45 × LoanAmount`. `InterestRate` is used here as the *price* of the loan,
+# which the lender knows when it decides, not as a model input.
+#
+# Using calibrated PDs on validation, approve every applicant with PD ≤ t and add up the
+# realised profit, for t from 0.01 to 0.60 in steps of 0.005. **t\*** is the t with the
+# highest profit.
+
+# %%
+from credit_risk.economics import (
+    DEFAULT_ASSUMPTIONS, breakeven_pd, optimal_threshold, profit_curve,
+)
+
+curve = profit_curve(y_valid, pd_valid, valid, **DEFAULT_ASSUMPTIONS)
+t_star, profit_star, approval_star = optimal_threshold(y_valid, pd_valid, valid,
+                                                       **DEFAULT_ASSUMPTIONS)
+approve_all = profit_curve(y_valid, pd_valid, valid, thresholds=[1.0],
+                           **DEFAULT_ASSUMPTIONS).iloc[0]
+# The old app approved scores >= 750 with score = 900 - 600 * PD, i.e. PD <= 0.25.
+OLD_CUTOFF_PD = (900 - 750) / 600
+old = profit_curve(y_valid, pd_valid, valid, thresholds=[OLD_CUTOFF_PD],
+                   **DEFAULT_ASSUMPTIONS).iloc[0]
+at_star = curve.loc[curve["threshold"] == t_star].iloc[0]
+policies = pd.DataFrame([
+    {"policy": f"t* = {t_star:.3f}", "profit": profit_star, "approval_rate": approval_star,
+     "approved_default_rate": at_star["approved_default_rate"]},
+    {"policy": "approve everyone", "profit": approve_all["profit"], "approval_rate": 1.0,
+     "approved_default_rate": approve_all["approved_default_rate"]},
+    {"policy": f"old 750 cut-off (PD <= {OLD_CUTOFF_PD:.2f})", "profit": old["profit"],
+     "approval_rate": old["approval_rate"],
+     "approved_default_rate": old["approved_default_rate"]},
+]).set_index("policy")
+policies["profit vs approve-all"] = policies["profit"] - approve_all["profit"]
+policies["relative to approve-all"] = policies["profit"] / approve_all["profit"] - 1
+print("profit in millions:", (policies["profit"] / 1e6).round(2).to_dict())
+policies
+
+# %%
+fig, ax = plt.subplots(figsize=(7, 4))
+ax.plot(curve["threshold"], curve["profit"] / 1e6, color=PRIMARY, label="approve PD ≤ t")
+ax.axhline(approve_all["profit"] / 1e6, color=REFERENCE, linewidth=1, linestyle="--",
+           label="approve everyone")
+ax.axvline(OLD_CUTOFF_PD, color=SERIES[1], linewidth=1, linestyle=":",
+           label=f"old 750 cut-off (PD {OLD_CUTOFF_PD:.2f})")
+ax.plot([t_star], [profit_star / 1e6], marker="o", markersize=8, color=PRIMARY,
+        markeredgecolor="white", markeredgewidth=2)
+ax.annotate(f"t* = {t_star:.3f}\n{profit_star / 1e6:,.1f}M, approve {approval_star:.1%}",
+            (t_star, profit_star / 1e6), textcoords="offset points", xytext=(15, -70),
+            fontsize=8)
+ax.set_xlabel("PD threshold t (approve if calibrated PD ≤ t)")
+ax.set_ylabel("realised profit on validation (millions)")
+ax.set_title("Profit curve on validation (LGD 0.45, cost of funds 4%)")
+ax.legend(loc="lower right")
+save(fig, "profit_curve")
+plt.show()
+
+# %% [markdown]
+# **Sensitivity of t\*** to the two assumptions that matter most.
+
+# %%
+sens_rows = []
+for lgd in (0.30, 0.45, 0.60):
+    for cof in (0.02, 0.04, 0.06):
+        t, prof, rate = optimal_threshold(y_valid, pd_valid, valid, lgd=lgd, cof=cof,
+                                          avg_balance_factor=0.5)
+        sens_rows.append({"lgd": lgd, "cof": cof, "t_star": t, "profit": prof,
+                          "approval_rate": rate})
+sensitivity = pd.DataFrame(sens_rows)
+sensitivity.pivot(index="lgd", columns="cof", values="t_star")
+
+# %%
+sensitivity.pivot(index="lgd", columns="cof", values="approval_rate").round(4)
+
+# %% [markdown]
+# **Closed-form check.** A single loan has positive expected profit when
+# PD < m / (m + LGD), where m = (rate − cost of funds) · term/12 · 0.5 is its lifetime margin
+# per unit of exposure.
+
+# %%
+typical_rate, typical_term = valid["InterestRate"].median(), valid["LoanTerm"].median()
+typical_breakeven = float(breakeven_pd(typical_rate, typical_term, **DEFAULT_ASSUMPTIONS))
+loan_breakeven = breakeven_pd(valid["InterestRate"], valid["LoanTerm"], **DEFAULT_ASSUMPTIONS)
+print(f"typical loan (median rate {typical_rate:.2f}%, median term {typical_term:.0f} months): "
+      f"break-even PD = {typical_breakeven:.4f}; t* = {t_star:.3f}")
+pd.Series(loan_breakeven).describe(percentiles=[0.1, 0.25, 0.5, 0.75, 0.9]).round(4)
+
+# %% [markdown]
+# **Threshold decision: t\* = 0.245.** Approving applicants with calibrated PD ≤ 0.245 earns
+# 448.66M on validation against 390.90M for approving everyone (+57.77M, +14.78%), approves
+# 91.13% of applicants, and cuts the default rate among approved loans from 11.61% to 9.48%.
+#
+# - The curve is flat near the top: the profit at t\* differs little from neighbouring
+#   thresholds, so t\* is a region rather than a knife-edge.
+# - The old app's 750 cut-off corresponds to PD 0.25 under the old linear map and, applied to
+#   *these* calibrated PDs, would land almost on t\* (447.69M, 91.71% approved). That is a
+#   coincidence of the old formula, not a design: the old app had no calibrated PDs, and it
+#   also approved the two bands below 750.
+# - **Sensitivity:** t\* moves between 0.155 (LGD 0.60, cost of funds 6%) and 0.325 (LGD 0.30,
+#   cost of funds 2%), with approval rates from 75.12% to 96.61%. Higher LGD and dearer funding
+#   both lower the threshold, as they should. LGD is the assumption to validate first.
+# - **Closed form:** a loan at the median rate (13.44%) and term (36 months) breaks even at
+#   PD 0.2394, close to t\* = 0.245. Loan-level break-even PDs range from −0.1250 (loans priced
+#   below the cost of funds, never profitable) to 0.5385, so a single PD cut-off is a
+#   simplification: a loan-specific cut-off, PD < m/(m + LGD), is the natural next step once
+#   pricing is part of the decision.
+
+# %% [markdown]
+# ## 7. Risk Score and bands (item 11b)
+#
+# The old app called `int(900 − 600 · PD)` a "CIBIL score". CIBIL is a trademarked credit
+# bureau score, and the model already takes a bureau-style `CreditScore` as an input, so the
+# new output is called the **Risk Score**, on the standard points-to-double-odds scale:
+#
+# score = offset + factor · ln(odds of repayment),  factor = PDO / ln 2,
+#
+# anchored at **600 for the portfolio's base odds** (training default rate). **PDO rule:** the
+# largest PDO in {20, 30, 40, 50, 60, 80} that keeps the 1st–99th percentile of validation
+# PDs inside [300, 900] unclipped (scores outside are clipped).
+#
+# **Bands in PD space, tied to t\*:** ≤ 0.5·t\* *Approve – standard pricing*;
+# 0.5·t\*–t\* *Approve – risk-based pricing*; t\*–1.5·t\* *Refer to manual review*;
+# > 1.5·t\* *Decline*. Knock-out policy rules still override the bands in the app.
+
+# %%
+from credit_risk.scoring import ScoreScale, assign_band, choose_pdo, make_bands, pd_to_score
+
+train_rate = float(train[TARGET].mean())
+anchor_odds = (1 - train_rate) / train_rate
+pdo, pdo_table = choose_pdo(pd_valid, anchor_odds=anchor_odds)
+scale = ScoreScale(anchor_score=600, anchor_odds=anchor_odds, pdo=pdo, min=300, max=900)
+print(f"training default rate {train_rate:.4f} -> anchor odds {anchor_odds:.4f}:1 at 600; "
+      f"chosen PDO = {pdo:g} (factor {scale.factor:.4f}, offset {scale.offset:.4f})")
+pdo_table.round(1)
+
+# %%
+bands = make_bands(t_star, scale)
+valid_band = pd.Series([assign_band(p, bands)["name"] for p in pd_valid], index=valid.index)
+band_table = pd.DataFrame(bands).set_index("name")
+band_table["valid share"] = valid_band.value_counts(normalize=True).reindex(band_table.index)
+band_table["valid default rate"] = (valid.groupby(valid_band)[TARGET].mean()
+                                    .reindex(band_table.index))
+band_table.round(4)
+
+# %%
+score_valid = pd_to_score(pd_valid, scale)
+old_score = np.clip((900 - pd_valid * 600).astype(int), 300, 900)
+fig, axes = plt.subplots(1, 2, figsize=(10, 3.6), sharey=True)
+axes[0].hist(old_score, bins=60, color=REFERENCE, edgecolor="white", linewidth=0.3)
+axes[0].axvline(750, color="#191919", linewidth=1)
+axes[0].set_title(f"Old map int(900 − 600·PD): {np.mean(old_score >= 750):.1%} score ≥ 750")
+axes[1].hist(score_valid, bins=60, color=PRIMARY, edgecolor="white", linewidth=0.3)
+for b, color in zip(bands[:-1], SERIES[2:5]):
+    axes[1].axvline(b["score_min"], color=color, linewidth=1.5,
+                    label=f"{b['name']}: score ≥ {b['score_min']:.0f}")
+axes[1].set_title(f"Risk Score (PDO {pdo:g}, 600 at odds {anchor_odds:.2f}:1)")
+axes[1].legend(fontsize=7, loc="upper left")
+for ax in axes:
+    ax.set_xlabel("score")
+axes[0].set_ylabel("validation applicants")
+fig.tight_layout()
+save(fig, "score_distribution")
+plt.show()
+print(f"old map: share of validation applicants scoring >= 750: {np.mean(old_score >= 750):.4f}")
+print(f"validation Risk Score: 1st pct {np.percentile(score_valid, 1):.1f}, "
+      f"median {np.median(score_valid):.1f}, 99th pct {np.percentile(score_valid, 99):.1f}")
+
+# %% [markdown]
+# **The scorecard as a points table.** Because the model is a WoE logistic regression and
+# Platt calibration is linear, the Risk Score (before clipping) is a sum of points:
+# base points plus, for each feature, points = −factor · a · coefficient · WoE of the bin the
+# applicant falls in.
+
+# %%
+woe_step, lr_step = chosen.named_steps["preprocessor"], chosen.named_steps["model"]
+coefs = dict(zip(FEATURES, lr_step.coef_[0]))
+base_points = scale.offset - scale.factor * (calibrator.a * lr_step.intercept_[0] + calibrator.b)
+points = pd.concat({
+    f: woe_step.bin_tables_[f].assign(points=-scale.factor * calibrator.a * coefs[f]
+                                      * woe_step.bin_tables_[f]["woe"])
+    for f in FEATURES
+}, names=["feature", "row"]).reset_index(level="row", drop=True)
+points = points[["bin", "count", "default_rate", "woe", "points"]]
+points.to_csv(REPORTS / "scorecard_points.csv")
+
+woe_valid = woe_step.transform(valid[FEATURES])
+summed = base_points + sum(-scale.factor * calibrator.a * coefs[f] * woe_valid[f]
+                           for f in FEATURES)
+print(f"base points {base_points:.2f}; max |points total - unclipped Risk Score| on validation: "
+      f"{np.abs(summed - pd_to_score(pd_valid, scale, clip=False)).max():.2e}")
+points.loc[["Age", "Income", "EmploymentType"]].round(3)
+
+# %% [markdown]
+# **Scaling decision: PDO = 80, anchored at 600 for odds 7.6115:1.** Every PDO candidate keeps
+# the 1st–99th percentile of validation PDs inside [300, 900]; the largest, 80, spreads them
+# over 401.0–842.4 (median 631.7), using most of the range without clipping typical
+# applicants. **Every 80 points doubles the odds of repayment.**
+#
+# Score cut-offs follow from t\*: *Approve – standard pricing* from 593.0 (PD ≤ 0.1225, 64.67%
+# of validation applicants, 6.62% default rate), *Approve – risk-based pricing* from 495.6
+# (PD ≤ 0.245, 26.45%, 16.49%), *Refer to manual review* from 428.4 (PD ≤ 0.3675, 6.84%,
+# 29.50%), *Decline* below (2.03%, 46.87%). Default rates rise steeply across bands, so the
+# bands mean something. Under the old linear map 91.71% of applicants scored ≥ 750 and
+# landed in the top band.
+#
+# The points table reproduces the unclipped Risk Score to 2.84e-13 points: a loan officer can
+# score an application by hand (base 599.72 points; e.g. age ≤ 23 costs 86.959 points, age
+# over 64 adds 114.624, income ≤ 28,434 costs 94.817).
