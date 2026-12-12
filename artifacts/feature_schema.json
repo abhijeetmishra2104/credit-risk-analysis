@@ -1,0 +1,252 @@
+{
+  "generated_at": "2026-12-12T16:13:14Z",
+  "source": "Loan_default.csv",
+  "source_sha256": "1d7556a9071e7f9e872dc05a0cad174229fb1164b1cf3470ad35eed195c24278",
+  "n_rows": 255347,
+  "target": "Default",
+  "sections": [
+    "personal",
+    "loan",
+    "credit"
+  ],
+  "features": [
+    {
+      "name": "Age",
+      "dtype": "int64",
+      "widget": "number",
+      "min": 18,
+      "max": 69,
+      "step": 1,
+      "default": 43,
+      "label": "Age (years)",
+      "unit": "years",
+      "section": "personal",
+      "help": "Applicant's age in whole years."
+    },
+    {
+      "name": "Income",
+      "dtype": "int64",
+      "widget": "number",
+      "min": 15000,
+      "max": 149999,
+      "step": 1,
+      "default": 82466,
+      "label": "Annual income (same currency units as the training data)",
+      "unit": "currency units per year",
+      "section": "credit",
+      "help": "Gross yearly income, in the same plain currency units as the training data (not thousands or lakhs)."
+    },
+    {
+      "name": "LoanAmount",
+      "dtype": "int64",
+      "widget": "number",
+      "min": 5000,
+      "max": 249999,
+      "step": 1,
+      "default": 127556,
+      "label": "Loan amount (same currency units as the training data)",
+      "unit": "currency units",
+      "section": "loan",
+      "help": "Amount requested, in the same plain currency units as the training data (not thousands or lakhs)."
+    },
+    {
+      "name": "CreditScore",
+      "dtype": "int64",
+      "widget": "number",
+      "min": 300,
+      "max": 849,
+      "step": 1,
+      "default": 574,
+      "label": "Credit score",
+      "unit": "points",
+      "section": "credit",
+      "help": "Bureau-style credit score; higher is better."
+    },
+    {
+      "name": "MonthsEmployed",
+      "dtype": "int64",
+      "widget": "number",
+      "min": 0,
+      "max": 119,
+      "step": 1,
+      "default": 60,
+      "label": "Months employed",
+      "unit": "months",
+      "section": "credit",
+      "help": "Months in current employment."
+    },
+    {
+      "name": "NumCreditLines",
+      "dtype": "int64",
+      "widget": "select",
+      "options": [
+        1,
+        2,
+        3,
+        4
+      ],
+      "min": 1,
+      "max": 4,
+      "step": 1,
+      "default": 2,
+      "label": "Number of credit lines",
+      "unit": "count",
+      "section": "credit",
+      "help": "Open credit lines (cards, loans) in the applicant's name."
+    },
+    {
+      "name": "InterestRate",
+      "dtype": "float64",
+      "widget": "number",
+      "min": 2.0,
+      "max": 25.0,
+      "step": 0.01,
+      "format": "%.2f",
+      "default": 13.46,
+      "label": "Interest rate (% per year)",
+      "unit": "% per year",
+      "section": "loan",
+      "help": "Annual interest rate as a percentage, e.g. 12.5 for 12.5%."
+    },
+    {
+      "name": "LoanTerm",
+      "dtype": "int64",
+      "widget": "select",
+      "options": [
+        12,
+        24,
+        36,
+        48,
+        60
+      ],
+      "min": 12,
+      "max": 60,
+      "step": 1,
+      "default": 36,
+      "label": "Loan term (months)",
+      "unit": "months",
+      "section": "loan",
+      "help": "Repayment period in months."
+    },
+    {
+      "name": "DTIRatio",
+      "dtype": "float64",
+      "widget": "number",
+      "min": 0.1,
+      "max": 0.9,
+      "step": 0.01,
+      "format": "%.2f",
+      "default": 0.5,
+      "label": "Debt-to-income ratio (fraction, 0.35 = 35%)",
+      "unit": "fraction (0.35 = 35%)",
+      "section": "credit",
+      "help": "Monthly debt payments divided by monthly income, as a fraction between 0 and 1."
+    },
+    {
+      "name": "Education",
+      "dtype": "object",
+      "widget": "select",
+      "options": [
+        "Bachelor's",
+        "High School",
+        "Master's",
+        "PhD"
+      ],
+      "default": "Bachelor's",
+      "label": "Education",
+      "unit": null,
+      "section": "personal",
+      "help": "Highest completed level of education."
+    },
+    {
+      "name": "EmploymentType",
+      "dtype": "object",
+      "widget": "select",
+      "options": [
+        "Full-time",
+        "Part-time",
+        "Self-employed",
+        "Unemployed"
+      ],
+      "default": "Part-time",
+      "label": "Employment type",
+      "unit": null,
+      "section": "credit",
+      "help": "Applicant's current employment type."
+    },
+    {
+      "name": "MaritalStatus",
+      "dtype": "object",
+      "widget": "select",
+      "options": [
+        "Divorced",
+        "Married",
+        "Single"
+      ],
+      "default": "Married",
+      "label": "Marital status",
+      "unit": null,
+      "section": "personal",
+      "help": "Applicant's marital status."
+    },
+    {
+      "name": "HasMortgage",
+      "dtype": "object",
+      "widget": "select",
+      "options": [
+        "No",
+        "Yes"
+      ],
+      "default": "Yes",
+      "label": "Has a mortgage",
+      "unit": null,
+      "section": "credit",
+      "help": "Whether the applicant already has a mortgage."
+    },
+    {
+      "name": "HasDependents",
+      "dtype": "object",
+      "widget": "select",
+      "options": [
+        "No",
+        "Yes"
+      ],
+      "default": "Yes",
+      "label": "Has dependents",
+      "unit": null,
+      "section": "personal",
+      "help": "Whether anyone depends on the applicant financially."
+    },
+    {
+      "name": "LoanPurpose",
+      "dtype": "object",
+      "widget": "select",
+      "options": [
+        "Auto",
+        "Business",
+        "Education",
+        "Home",
+        "Other"
+      ],
+      "default": "Business",
+      "label": "Loan purpose",
+      "unit": null,
+      "section": "loan",
+      "help": "What the loan is for."
+    },
+    {
+      "name": "HasCoSigner",
+      "dtype": "object",
+      "widget": "select",
+      "options": [
+        "No",
+        "Yes"
+      ],
+      "default": "Yes",
+      "label": "Has a co-signer",
+      "unit": null,
+      "section": "loan",
+      "help": "Whether another person co-signs the loan."
+    }
+  ]
+}
