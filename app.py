@@ -2,6 +2,7 @@ import os
 from pathlib import Path
 
 import streamlit as st
+import numpy as np
 import pandas as pd
 import shap
 import sqlite3
@@ -12,6 +13,7 @@ from reportlab.lib.styles import getSampleStyleSheet
 from reportlab.lib.pagesizes import A4
 
 from credit_risk.artifacts import load_model
+from credit_risk.explain import top_risk_factors
 from credit_risk.policy import decide
 from credit_risk.schema import features_in_section, load_schema, to_model_frame
 
@@ -19,7 +21,6 @@ from credit_risk.schema import features_in_section, load_schema, to_model_frame
 # Resolve files from the app's folder so it runs from any working directory.
 BASE_DIR = Path(__file__).resolve().parent
 ARTIFACTS_DIR = BASE_DIR / "artifacts"
-DATA_PATH = BASE_DIR / "Loan_default.csv"
 SCHEMA_PATH = ARTIFACTS_DIR / "feature_schema.json"
 LOGO_PATH = BASE_DIR / "bank_logo.png"
 DB_PATH = Path(os.environ.get("CREDIT_DB_PATH", BASE_DIR / "credit_history.db"))
@@ -31,18 +32,11 @@ st.set_page_config(page_title="Industrial Credit Risk System", layout="wide")
 # WoE scorecard, Platt calibration, Risk Score scale and risk bands, all from
 # artifacts/ (written by notebooks/02_modeling).
 scoring = load_model(ARTIFACTS_DIR)
-model = scoring.pipeline
 
 # ---------------- LOAD SCHEMA ----------------
 # Feature types, training ranges, defaults and labels, generated from the
 # training data by scripts/build_feature_schema.py.
 schema = load_schema(SCHEMA_PATH)
-
-# ---------------- LOAD DATA ----------------
-# Only used as the SHAP background sample.
-df = pd.read_csv(DATA_PATH)
-if "LoanID" in df.columns:
-    df = df.drop(columns=["LoanID"])
 
 # ---------------- DATABASE ----------------
 conn = sqlite3.connect(DB_PATH, check_same_thread=False)
@@ -84,6 +78,41 @@ def generate_pdf(name, prob, risk_score, decision):
     return file_name
 
 SCORE_PDO = f"{scoring.scale.pdo:g}"
+LABELS = {f["name"]: f["label"] for f in schema["features"]}
+
+
+def format_value(value):
+    if isinstance(value, float):
+        return f"{value:,.2f}"
+    if isinstance(value, int):
+        return f"{value:,}"
+    return str(value)
+
+
+def reason_text(row):
+    """One reason code in plain language, e.g. 'Age (years) = 22 raised the risk'."""
+    return (f"{LABELS.get(row.feature, row.feature)} = {format_value(row.value)} "
+            f"raised the estimated risk (+{row.contribution:.2f} log-odds)")
+
+
+def waterfall_figure(explanation):
+    """SHAP waterfall with readable labels and the applicant's raw values."""
+    values = [v.item() if hasattr(v, "item") else v for v in explanation["value"]]
+    shap.plots.waterfall(
+        shap.Explanation(
+            values=explanation["contribution"].to_numpy(),
+            base_values=explanation.attrs["base_value"],
+            data=np.array([format_value(v) for v in values], dtype=object),
+            feature_names=[LABELS.get(f, f) for f in explanation["feature"]],
+        ),
+        max_display=len(explanation),
+        show=False,
+    )
+    fig = plt.gcf()
+    fig.set_size_inches(8, 5)
+    plt.close(fig)  # Streamlit renders it; do not keep it in pyplot's global state
+    return fig
+
 
 # ---------------- UI ----------------
 st.title("🏦 Industrial Credit Risk Assessment System")
@@ -177,45 +206,26 @@ if st.button("🔍 Assess Credit Risk"):
         )
 
     st.markdown("---")
-    st.subheader("🧠 Model Explainability (SHAP)")
+    st.subheader("🧠 Why this result (SHAP)")
 
-    #before
-   
-    # after
-    # background dataset (small sample for speed)
-    background = model.named_steps["preprocessor"].transform(df.drop(columns=["Default"]).sample(50))
-
-    # prediction function
-    def predict_fn(x):
-        return model.named_steps["model"].predict_proba(x)[:,1]
-
-    # transform input
-    X_transformed = model.named_steps["preprocessor"].transform(input_df)
-
-    # safe explainer
-    explainer = shap.Explainer(predict_fn, background)
-
-    # shap values
-    shap_values = explainer(X_transformed)
-
-    # plot
-    fig, ax = plt.subplots(figsize=(4,3))
-    shap.waterfall_plot(
-        shap.Explanation(
-            values=shap_values[0].values,
-            base_values=shap_values[0].base_values,
-            feature_names=model.named_steps["preprocessor"].get_feature_names_out()
-        ),
-        show=False
+    # Exact per-feature contributions from the explainer built once at start-up;
+    # base value + contributions = this applicant's calibrated log-odds of default.
+    explanation = scoring.explain(input_df)
+    st.pyplot(waterfall_figure(explanation))
+    st.caption(
+        "Bars are contributions to the log-odds of default, from the average applicant "
+        "(base) to this applicant. Red bars raise the estimated risk, blue bars lower it."
     )
 
+    top = top_risk_factors(explanation, n=3)
+    if top.empty:
+        st.markdown("**No input raised the risk above the average applicant.**")
+    else:
+        st.markdown(
+            "**Main factors that raised the risk** (reason codes):\n"
+            + "\n".join(f"{i}. {reason_text(row)}" for i, row in enumerate(top.itertuples(), 1))
+        )
 
-    st.pyplot(fig)
-
-
-
-
-    
     st.markdown("---")
     pdf_file = generate_pdf(name, prob, risk_score, decision.label)
     with open(pdf_file, "rb") as f:
