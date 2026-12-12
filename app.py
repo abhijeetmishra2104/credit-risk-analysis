@@ -12,6 +12,7 @@ from reportlab.platypus import SimpleDocTemplate, Paragraph, Image
 from reportlab.lib.styles import getSampleStyleSheet
 from reportlab.lib.pagesizes import A4
 
+from credit_risk.policy import decide
 from credit_risk.schema import features_in_section, load_schema, to_model_frame
 
 # ---------------- PATHS ----------------
@@ -60,16 +61,6 @@ conn.commit()
 def calculate_cibil(prob):
     score = int(900 - (prob * 600))
     return max(300, min(score, 900))
-
-def decision_from_score(score):
-    if score >= 750:
-        return "LOW RISK – APPROVED"
-    elif score >= 650:
-        return "MEDIUM RISK – HIGH INTEREST"
-    elif score >= 550:
-        return "HIGH RISK – LOW LIMIT"
-    else:
-        return "VERY HIGH RISK – REJECTED"
 
 # ---------------- PDF ----------------
 def generate_pdf(name, prob, cibil, decision):
@@ -154,25 +145,13 @@ if st.button("🔍 Assess Credit Risk"):
     # 2️⃣ Convert to CIBIL
     cibil = calculate_cibil(prob)
 
-    # 3️⃣ Read key inputs safely
-    credit_score = input_data.get("CreditScore", 999)
-    income = input_data.get("Income", 999)        # income in lakhs
-    past_defaults = input_data.get("PastDefaults", 0)
-
-    # 4️⃣ BANK POLICY OVERRIDES
-    if credit_score < 500:
-        decision = "VERY HIGH RISK – REJECTED (Low Credit Score)"
-    elif income < 2:
-        decision = "VERY HIGH RISK – REJECTED (Low Income)"
-    elif past_defaults >= 2:
-        decision = "VERY HIGH RISK – REJECTED (Multiple Past Defaults)"
-    else:
-        decision = decision_from_score(cibil)
+    # 3️⃣ Bank policy knock-outs, then the score band (credit_risk.policy)
+    decision = decide(input_data, cibil)
 
     # Save history
     cur.execute(
         "INSERT INTO history (name, probability, cibil, decision) VALUES (?, ?, ?, ?)",
-        (name, prob, cibil, decision)
+        (name, prob, cibil, decision.label)
     )
     conn.commit()
 
@@ -182,7 +161,7 @@ if st.button("🔍 Assess Credit Risk"):
     c1, c2, c3 = st.columns(3)
     c1.metric("Default Probability", round(prob, 3))
     c2.metric("CIBIL Score", cibil)
-    c3.success(decision)
+    c3.success(decision.label)
 
     st.markdown("---")
     st.subheader("🧠 Model Explainability (SHAP)")
@@ -225,7 +204,7 @@ if st.button("🔍 Assess Credit Risk"):
 
     
     st.markdown("---")
-    pdf_file = generate_pdf(name, prob, cibil, decision)
+    pdf_file = generate_pdf(name, prob, cibil, decision.label)
     with open(pdf_file, "rb") as f:
         st.download_button("📄 Download Credit Report", f, file_name=pdf_file)
 
