@@ -5,7 +5,7 @@ import importlib.util
 import joblib
 import pytest
 
-from conftest import ROOT, SCHEMA_PATH
+from conftest import APP_PATH, ROOT, SCHEMA_PATH
 from credit_risk.schema import (
     defaults,
     feature_names,
@@ -156,3 +156,39 @@ def test_default_applicant_gets_a_probability(schema, model):
     proba = model.predict_proba(to_model_frame(defaults(schema), schema))
     assert proba.shape == (1, 2)
     assert 0.0 < proba[0, 1] < 1.0
+
+
+# --- App defaults (end-to-end) ----------------------------------------------
+
+def _feature_for_widget(widget, features):
+    """Map a Streamlit widget to its feature: by key 'feat_<name>', else by label."""
+    key = getattr(widget, "key", None) or ""
+    if key.startswith("feat_"):
+        return key.removeprefix("feat_")
+    label = "".join(ch for ch in widget.label.lower() if ch.isalnum())
+    matches = [f for f in features if f.lower() in label]
+    return max(matches, key=len) if matches else None
+
+
+@pytest.mark.slow
+def test_app_defaults_inside_training_range(training_ranges, tmp_path, monkeypatch):
+    """Every numeric input must start inside the range the model was trained on."""
+    from streamlit.testing.v1 import AppTest
+
+    monkeypatch.setenv("CREDIT_DB_PATH", str(tmp_path / "history.db"))
+    monkeypatch.chdir(tmp_path)
+    at = AppTest.from_file(str(APP_PATH)).run(timeout=120)
+    assert not at.exception, at.exception
+
+    seen, out_of_range = set(), []
+    for widget in list(at.number_input) + list(at.selectbox):
+        feature = _feature_for_widget(widget, training_ranges)
+        if feature not in training_ranges:
+            continue  # categorical selectbox or a non-feature input
+        seen.add(feature)
+        lo, hi = training_ranges[feature]
+        if not lo <= widget.value <= hi:
+            out_of_range.append(f"{feature}={widget.value!r} (train {lo}..{hi})")
+
+    assert not out_of_range, "defaults outside training range: " + ", ".join(out_of_range)
+    assert seen == set(training_ranges), f"numeric features without a widget: {set(training_ranges) - seen}"
