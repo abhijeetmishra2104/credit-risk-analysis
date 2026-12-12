@@ -162,8 +162,13 @@ def information_value(X: pd.DataFrame, y, **binner_kwargs) -> pd.DataFrame:
 
 
 def make_scorecard(categorical: list[str] | None = None, C: float = 1.0) -> Pipeline:
-    """WoE-binned logistic regression: the classic bank scorecard."""
+    """WoE-binned logistic regression: the classic bank scorecard.
+
+    Steps are named ``preprocessor`` and ``model`` like the other pipelines in
+    ``credit_risk.models``, so margin, calibration and explanation code treat
+    every candidate model the same way.
+    """
     return Pipeline([
-        ("woe", WoEBinner(categorical=categorical)),
+        ("preprocessor", WoEBinner(categorical=categorical)),
         ("model", LogisticRegression(C=C, max_iter=2000)),
     ])
