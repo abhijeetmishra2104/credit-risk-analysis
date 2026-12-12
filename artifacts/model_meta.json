@@ -1,0 +1,435 @@
+{
+  "model_version": "20261212-67cdefa",
+  "trained_at": "2026-12-12T18:06:43+00:00",
+  "data": {
+    "file": "Loan_default.csv",
+    "sha256": "1d7556a9071e7f9e872dc05a0cad174229fb1164b1cf3470ad35eed195c24278",
+    "rows": 255347,
+    "default_rate": 0.1161,
+    "split": {
+      "train": 0.6,
+      "valid": 0.2,
+      "test": 0.2,
+      "seed": 42,
+      "stratified": true
+    },
+    "split_rows": {
+      "train": 153207,
+      "valid": 51070,
+      "test": 51070
+    }
+  },
+  "features": [
+    "Age",
+    "Income",
+    "LoanAmount",
+    "CreditScore",
+    "MonthsEmployed",
+    "NumCreditLines",
+    "LoanTerm",
+    "DTIRatio",
+    "Education",
+    "EmploymentType",
+    "HasMortgage",
+    "LoanPurpose",
+    "HasCoSigner"
+  ],
+  "dropped_features": {
+    "LoanID": "identifier, not a borrower attribute",
+    "InterestRate": "not available at decision time: the lender sets the rate after assessing risk (leakage)",
+    "MaritalStatus": "prohibited basis under ECOA / Regulation B (marital status)",
+    "HasDependents": "proxy for familial status with no sound credit rationale (fair-lending policy)"
+  },
+  "model": {
+    "type": "WoE scorecard",
+    "estimator": "LogisticRegression",
+    "pipeline": "Pipeline(preprocessor=WoEBinner, model=LogisticRegression)",
+    "params": {
+      "woe": {
+        "categorical": null,
+        "max_bins": 10,
+        "min_bin_share": 0.05,
+        "rare_share": 0.01
+      },
+      "logistic": {
+        "C": 1.0,
+        "max_iter": 2000,
+        "solver": "lbfgs"
+      }
+    },
+    "coefficients": {
+      "Age": -1.046475792084344,
+      "Income": -1.0652792101735786,
+      "LoanAmount": -1.0695548249167381,
+      "CreditScore": -1.0633317752889448,
+      "MonthsEmployed": -1.0819470577630756,
+      "NumCreditLines": -1.125739677918586,
+      "LoanTerm": -0.024567579264966322,
+      "DTIRatio": -0.9713102269096692,
+      "Education": -1.135588191583697,
+      "EmploymentType": -1.0765397685584908,
+      "HasMortgage": -1.0392371554434072,
+      "LoanPurpose": -1.0634683932501654,
+      "HasCoSigner": -1.0779779290623073
+    },
+    "intercept": -2.0311812595239043,
+    "cv_auc_mean": 0.7199493158602402,
+    "cv_auc_std": 0.00011022603404066132,
+    "selection": {
+      "rule": "highest validation AUC unless a simpler model (logistic or WoE scorecard) is within 0.005 AUC",
+      "valid_auc": {
+        "A: logistic regression": 0.7161386233300702,
+        "B: WoE scorecard": 0.7193922761124876,
+        "XGBoost, legacy settings": 0.7196864946015178,
+        "XGBoost, tuned": 0.7243395080107919
+      },
+      "chosen": "B: WoE scorecard",
+      "runner_up": {
+        "name": "XGBoost, tuned",
+        "params": {
+          "colsample_bytree": 0.6393232321183058,
+          "gamma": 4.541329429833269,
+          "learning_rate": 0.020496381951116718,
+          "max_depth": 3,
+          "min_child_weight": 44,
+          "n_estimators": 929,
+          "reg_lambda": 18.535796813856756,
+          "subsample": 0.6968221086046001
+        },
+        "cv_auc_mean": 0.7243530547162469,
+        "cv_auc_std": 0.0006679835699147639
+      }
+    }
+  },
+  "calibration": {
+    "method": "platt",
+    "a": 0.99598700911678,
+    "b": -0.004189246841071106
+  },
+  "score_scaling": {
+    "anchor_score": 600,
+    "anchor_odds": 7.611488955089652,
+    "pdo": 80.0,
+    "min": 300,
+    "max": 900
+  },
+  "decision": {
+    "threshold_pd": 0.245,
+    "assumptions": {
+      "lgd": 0.45,
+      "cof": 0.04,
+      "avg_balance_factor": 0.5
+    },
+    "sensitivity": [
+      {
+        "lgd": 0.3,
+        "cof": 0.02,
+        "t_star": 0.325,
+        "profit": 702510156.9904519,
+        "approval_rate": 0.9661445075386724
+      },
+      {
+        "lgd": 0.3,
+        "cof": 0.04,
+        "t_star": 0.285,
+        "profit": 540927985.3799046,
+        "approval_rate": 0.9451928725279028
+      },
+      {
+        "lgd": 0.3,
+        "cof": 0.06,
+        "t_star": 0.255,
+        "profit": 381863161.0022538,
+        "approval_rate": 0.921734873702761
+      },
+      {
+        "lgd": 0.45,
+        "cof": 0.02,
+        "t_star": 0.27,
+        "profit": 604154991.3953463,
+        "approval_rate": 0.9343254356765224
+      },
+      {
+        "lgd": 0.45,
+        "cof": 0.04,
+        "t_star": 0.245,
+        "profit": 448664188.32715666,
+        "approval_rate": 0.9112590561973761
+      },
+      {
+        "lgd": 0.45,
+        "cof": 0.06,
+        "t_star": 0.185,
+        "profit": 303846380.1108501,
+        "approval_rate": 0.8224397885255532
+      },
+      {
+        "lgd": 0.6,
+        "cof": 0.02,
+        "t_star": 0.21,
+        "profit": 519190647.47930026,
+        "approval_rate": 0.8671627178382613
+      },
+      {
+        "lgd": 0.6,
+        "cof": 0.04,
+        "t_star": 0.185,
+        "profit": 376435247.3308554,
+        "approval_rate": 0.8224397885255532
+      },
+      {
+        "lgd": 0.6,
+        "cof": 0.06,
+        "t_star": 0.155,
+        "profit": 243626429.819301,
+        "approval_rate": 0.751184648521637
+      }
+    ],
+    "bands": [
+      {
+        "name": "Approve \u2013 standard pricing",
+        "severity": "success",
+        "pd_max": 0.1225,
+        "score_min": 592.9950940543521
+      },
+      {
+        "name": "Approve \u2013 risk-based pricing",
+        "severity": "info",
+        "pd_max": 0.245,
+        "score_min": 495.6412955759936
+      },
+      {
+        "name": "Refer to manual review",
+        "severity": "warning",
+        "pd_max": 0.3675,
+        "score_min": 428.41140234783956
+      },
+      {
+        "name": "Decline",
+        "severity": "error",
+        "pd_max": 1.0,
+        "score_min": 300.0
+      }
+    ]
+  },
+  "metrics": {
+    "valid": {
+      "roc_auc": 0.7193922761124876,
+      "gini": 0.43878455222497514,
+      "ks": 0.31761218328402935,
+      "pr_auc": 0.27185138799297404,
+      "pr_auc_baseline": 0.11613471705502251,
+      "brier": 0.09471126490449337,
+      "log_loss": 0.3255847611647665,
+      "ece": 0.0031656044983524013,
+      "threshold": 0.245,
+      "tn": 42124,
+      "fp": 3015,
+      "fn": 4414,
+      "tp": 1517,
+      "precision": 0.3347308031774051,
+      "recall": 0.25577474287641205,
+      "approval_rate": 0.9112590561973761,
+      "approved_default_rate": 0.09484722162533843
+    },
+    "test": {
+      "roc_auc": 0.7250781470236998,
+      "gini": 0.45015629404739954,
+      "ks": 0.3281800685582717,
+      "pr_auc": 0.28272389697235584,
+      "pr_auc_baseline": 0.11613471705502251,
+      "brier": 0.09411711615936007,
+      "log_loss": 0.3236020894321541,
+      "ece": 0.0033288051312392276,
+      "threshold": 0.245,
+      "tn": 41998,
+      "fp": 3141,
+      "fn": 4360,
+      "tp": 1571,
+      "precision": 0.33340407470288624,
+      "recall": 0.26487944697352894,
+      "approval_rate": 0.9077344820834149,
+      "approved_default_rate": 0.09405064929462013,
+      "profit": 452935827.7457011,
+      "profit_approve_all": 393122226.3769029,
+      "profit_vs_approve_all": 59813601.3687982
+    }
+  },
+  "monitoring": {
+    "score_decile_edges": [
+      501.6078092751485,
+      545.3035065800609,
+      577.4950619465235,
+      605.2328563791685,
+      631.5259843405432,
+      657.377091708333,
+      684.672887178504,
+      716.4997967028063,
+      757.9810630589701
+    ],
+    "feature_reference": {
+      "Age": {
+        "type": "numeric",
+        "decile_edges": [
+          23.0,
+          28.0,
+          33.0,
+          38.0,
+          44.0,
+          49.0,
+          54.0,
+          59.0,
+          64.0
+        ]
+      },
+      "Income": {
+        "type": "numeric",
+        "decile_edges": [
+          28434.0,
+          41959.0,
+          55504.80000000001,
+          69091.4,
+          82514.0,
+          96115.60000000002,
+          109684.0,
+          123127.8,
+          136628.0
+        ]
+      },
+      "LoanAmount": {
+        "type": "numeric",
+        "decile_edges": [
+          29414.4,
+          53870.2,
+          78477.0,
+          103089.20000000001,
+          127487.0,
+          151932.20000000004,
+          176626.40000000002,
+          201243.0,
+          225580.0
+        ]
+      },
+      "CreditScore": {
+        "type": "numeric",
+        "decile_edges": [
+          354.0,
+          409.0,
+          463.0,
+          519.0,
+          574.0,
+          628.0,
+          684.0,
+          740.0,
+          795.0
+        ]
+      },
+      "MonthsEmployed": {
+        "type": "numeric",
+        "decile_edges": [
+          12.0,
+          24.0,
+          36.0,
+          48.0,
+          60.0,
+          72.0,
+          84.0,
+          96.0,
+          108.0
+        ]
+      },
+      "NumCreditLines": {
+        "type": "numeric",
+        "decile_edges": [
+          1.0,
+          1.0,
+          2.0,
+          2.0,
+          3.0,
+          3.0,
+          3.0,
+          4.0,
+          4.0
+        ]
+      },
+      "LoanTerm": {
+        "type": "numeric",
+        "decile_edges": [
+          12.0,
+          12.0,
+          24.0,
+          24.0,
+          36.0,
+          36.0,
+          48.0,
+          60.0,
+          60.0
+        ]
+      },
+      "DTIRatio": {
+        "type": "numeric",
+        "decile_edges": [
+          0.18,
+          0.26,
+          0.34,
+          0.42,
+          0.5,
+          0.58,
+          0.66,
+          0.74,
+          0.82
+        ]
+      },
+      "Education": {
+        "type": "categorical",
+        "level_shares": {
+          "Bachelor's": 0.25319339194684315,
+          "High School": 0.24962958611551692,
+          "Master's": 0.24782157473222502,
+          "PhD": 0.2493554472054149
+        }
+      },
+      "EmploymentType": {
+        "type": "categorical",
+        "level_shares": {
+          "Full-time": 0.24883327785283962,
+          "Part-time": 0.25083057562644007,
+          "Self-employed": 0.25059559941778115,
+          "Unemployed": 0.24974054710293916
+        }
+      },
+      "HasMortgage": {
+        "type": "categorical",
+        "level_shares": {
+          "No": 0.49896545197021025,
+          "Yes": 0.5010345480297898
+        }
+      },
+      "LoanPurpose": {
+        "type": "categorical",
+        "level_shares": {
+          "Auto": 0.1990770656693232,
+          "Business": 0.20112005326127397,
+          "Education": 0.19993211798416521,
+          "Home": 0.20040859751839016,
+          "Other": 0.19946216556684745
+        }
+      },
+      "HasCoSigner": {
+        "type": "categorical",
+        "level_shares": {
+          "No": 0.5001925499487622,
+          "Yes": 0.4998074500512379
+        }
+      }
+    }
+  },
+  "versions": {
+    "python": "3.12.16",
+    "sklearn": "1.6.1",
+    "xgboost": "3.1.2",
+    "shap": "0.51.0",
+    "pandas": "2.2.3",
+    "numpy": "2.2.6"
+  }
+}
