@@ -1,6 +1,7 @@
 # Runtime dependencies. Wheels exist for Python 3.11, 3.12 and 3.13.
-# scikit-learn and xgboost must match the versions credit_model.pkl was
-# pickled with; change them only together with a retrained model.
+# scikit-learn must match the version artifacts/model.joblib was saved
+# with (recorded in artifacts/model_meta.json); change it only together
+# with a retrained model.
 streamlit==1.68.0
 pandas==2.2.3
 numpy==2.2.6
