@@ -41,9 +41,23 @@ def test_default_applicant_not_auto_rejected(app):
     at = assess(app)
     texts = [t for kind in alert_texts(at).values() for t in kind]
     assert texts, "no decision shown"
-    assert not any("REJECTED" in t or "Policy" in t for t in texts), texts
+    assert not any("Decline" in t or "knock-out" in t for t in texts), texts
     metrics = {m.label: m.value for m in at.metric}
-    assert "Default Probability" in metrics
+    assert metrics["Probability of default"].endswith("%")
+    assert 300 <= int(metrics["Risk Score"]) <= 900
+
+
+def test_no_bureau_score_name_in_the_app(app):
+    at = assess(app)
+    shown = " ".join([m.label for m in at.metric] + [md.value for md in at.markdown]
+                     + [c.value for c in at.caption])
+    assert "CIBIL" not in shown.upper()
+
+
+def test_dropped_features_are_not_asked_for(app):
+    keys = {w.key for w in list(app.number_input) + list(app.selectbox)}
+    for name in ("InterestRate", "MaritalStatus", "HasDependents"):
+        assert f"feat_{name}" not in keys
 
 
 def _float_cases():
@@ -88,10 +102,12 @@ KNOCKOUT_INPUTS = {"Income": 20_000, "LoanAmount": 150_000}
 
 
 def test_rejection_rendered_as_error(app):
+    from credit_risk.policy import KNOCKOUT_LABEL
+
     at = assess(set_inputs(app, **KNOCKOUT_INPUTS))
     texts = alert_texts(at)
-    assert any("REJECTED" in t for t in texts["error"]), texts
-    assert not any("REJECTED" in t for t in texts["success"]), texts
+    assert KNOCKOUT_LABEL in texts["error"], texts
+    assert not any("Decline" in t for t in texts["success"]), texts
 
 
 def test_knockout_reasons_listed(app):
@@ -100,29 +116,28 @@ def test_knockout_reasons_listed(app):
     assert "Loan amount is more than 5x annual income" in shown
 
 
-# Applicants taken from Loan_default.csv whose model score falls in each band
-# (scores 850, 700, 600 and 482 under credit_model.pkl); none breaks a knock-out.
+# Applicants taken from Loan_default.csv whose calibrated PD falls in each band
+# of artifacts/model_meta.json (PD 0.0613, 0.1838, 0.3063 and 0.5039 under the
+# WoE scorecard); none breaks a knock-out rule.
 BAND_APPLICANTS = {
-    "success": ("LOW RISK", dict(
-        Age=33, Income=92448, LoanAmount=66282, CreditScore=607, MonthsEmployed=39,
-        NumCreditLines=1, InterestRate=11.31, LoanTerm=12, DTIRatio=0.43,
-        Education="Bachelor's", EmploymentType="Part-time", MaritalStatus="Divorced",
-        HasMortgage="Yes", HasDependents="No", LoanPurpose="Home", HasCoSigner="Yes")),
-    "info": ("MEDIUM RISK", dict(
-        Age=18, Income=71177, LoanAmount=105908, CreditScore=846, MonthsEmployed=2,
-        NumCreditLines=2, InterestRate=20.2, LoanTerm=24, DTIRatio=0.56,
-        Education="Bachelor's", EmploymentType="Unemployed", MaritalStatus="Married",
-        HasMortgage="Yes", HasDependents="No", LoanPurpose="Auto", HasCoSigner="Yes")),
-    "warning": ("HIGH RISK", dict(
-        Age=21, Income=60454, LoanAmount=220654, CreditScore=302, MonthsEmployed=17,
-        NumCreditLines=4, InterestRate=23.89, LoanTerm=24, DTIRatio=0.61,
-        Education="High School", EmploymentType="Full-time", MaritalStatus="Single",
-        HasMortgage="Yes", HasDependents="No", LoanPurpose="Other", HasCoSigner="Yes")),
-    "error": ("VERY HIGH RISK", dict(
-        Age=25, Income=45387, LoanAmount=224410, CreditScore=528, MonthsEmployed=15,
-        NumCreditLines=3, InterestRate=20.64, LoanTerm=48, DTIRatio=0.5,
-        Education="Bachelor's", EmploymentType="Unemployed", MaritalStatus="Single",
-        HasMortgage="No", HasDependents="No", LoanPurpose="Business", HasCoSigner="No")),
+    "success": ("Approve – standard pricing", dict(
+        Age=41, Income=121115, LoanAmount=128168, CreditScore=821, MonthsEmployed=63,
+        NumCreditLines=2, LoanTerm=24, DTIRatio=0.7, Education="PhD",
+        EmploymentType="Full-time", HasMortgage="No", LoanPurpose="Auto", HasCoSigner="No")),
+    "info": ("Approve – risk-based pricing", dict(
+        Age=39, Income=40171, LoanAmount=79073, CreditScore=610, MonthsEmployed=34,
+        NumCreditLines=1, LoanTerm=48, DTIRatio=0.32, Education="High School",
+        EmploymentType="Unemployed", HasMortgage="No", LoanPurpose="Home", HasCoSigner="No")),
+    "warning": ("Refer to manual review", dict(
+        Age=20, Income=31560, LoanAmount=87526, CreditScore=642, MonthsEmployed=42,
+        NumCreditLines=4, LoanTerm=60, DTIRatio=0.45, Education="Bachelor's",
+        EmploymentType="Self-employed", HasMortgage="No", LoanPurpose="Business",
+        HasCoSigner="Yes")),
+    "error": ("Decline", dict(
+        Age=26, Income=22443, LoanAmount=106106, CreditScore=302, MonthsEmployed=12,
+        NumCreditLines=1, LoanTerm=24, DTIRatio=0.87, Education="Master's",
+        EmploymentType="Part-time", HasMortgage="No", LoanPurpose="Education",
+        HasCoSigner="No")),
 }
 
 
@@ -131,6 +146,7 @@ def test_decision_box_matches_severity(app, severity):
     band_label, inputs = BAND_APPLICANTS[severity]
     at = assess(set_inputs(app, **inputs))
     texts = alert_texts(at)
-    assert any(t.startswith(band_label) for t in texts[severity]), texts
+    assert band_label in texts[severity], texts
+    band_names = {label for label, _ in BAND_APPLICANTS.values()}
     others = [t for kind, ts in texts.items() if kind != severity for t in ts]
-    assert not any("RISK" in t for t in others), texts
+    assert not any(t in band_names for t in others), texts
