@@ -56,3 +56,9 @@ def test_audit_flags_ratio_below_four_fifths():
                                            (62, "62+"), (69, "62+")])
 def test_age_bands(age, band):
     assert str(age_band(np.array([age]))[0]) == band
+
+
+def test_categorical_groups_keep_their_order():
+    bands = age_band(np.array([70, 30, 20, 50, 20, 65]))
+    report = group_report(bands, [0, 0, 1, 0, 0, 0], [1, 1, 0, 1, 1, 1])
+    assert list(report["group"].astype(str)) == ["<25", "25-39", "40-61", "62+"]
