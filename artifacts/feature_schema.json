@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-12T16:13:14Z",
+  "generated_at": "2026-12-12T18:09:44Z",
   "source": "Loan_default.csv",
   "source_sha256": "1d7556a9071e7f9e872dc05a0cad174229fb1164b1cf3470ad35eed195c24278",
   "n_rows": 255347,
@@ -95,20 +95,6 @@
       "help": "Open credit lines (cards, loans) in the applicant's name."
     },
     {
-      "name": "InterestRate",
-      "dtype": "float64",
-      "widget": "number",
-      "min": 2.0,
-      "max": 25.0,
-      "step": 0.01,
-      "format": "%.2f",
-      "default": 13.46,
-      "label": "Interest rate (% per year)",
-      "unit": "% per year",
-      "section": "loan",
-      "help": "Annual interest rate as a percentage, e.g. 12.5 for 12.5%."
-    },
-    {
       "name": "LoanTerm",
       "dtype": "int64",
       "widget": "select",
@@ -175,21 +161,6 @@
       "help": "Applicant's current employment type."
     },
     {
-      "name": "MaritalStatus",
-      "dtype": "object",
-      "widget": "select",
-      "options": [
-        "Divorced",
-        "Married",
-        "Single"
-      ],
-      "default": "Married",
-      "label": "Marital status",
-      "unit": null,
-      "section": "personal",
-      "help": "Applicant's marital status."
-    },
-    {
       "name": "HasMortgage",
       "dtype": "object",
       "widget": "select",
@@ -202,20 +173,6 @@
       "unit": null,
       "section": "credit",
       "help": "Whether the applicant already has a mortgage."
-    },
-    {
-      "name": "HasDependents",
-      "dtype": "object",
-      "widget": "select",
-      "options": [
-        "No",
-        "Yes"
-      ],
-      "default": "Yes",
-      "label": "Has dependents",
-      "unit": null,
-      "section": "personal",
-      "help": "Whether anyone depends on the applicant financially."
     },
     {
       "name": "LoanPurpose",
@@ -248,5 +205,10 @@
       "section": "loan",
       "help": "Whether another person co-signs the loan."
     }
+  ],
+  "excluded_features": [
+    "HasDependents",
+    "InterestRate",
+    "MaritalStatus"
   ]
 }

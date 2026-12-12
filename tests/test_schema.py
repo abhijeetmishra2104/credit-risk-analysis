@@ -22,7 +22,7 @@ def schema():
 
 @pytest.fixture(scope="module")
 def model():
-    return joblib.load(ROOT / "credit_model.pkl")
+    return joblib.load(ROOT / "artifacts" / "model.joblib")
 
 
 def _feature(schema, name):
@@ -35,10 +35,20 @@ def test_schema_matches_model(schema, model):
     assert feature_names(schema) == list(model.feature_names_in_)
 
 
+def test_schema_matches_model_metadata(schema):
+    import json
+
+    meta = json.loads((ROOT / "artifacts" / "model_meta.json").read_text(encoding="utf-8"))
+    assert feature_names(schema) == meta["features"]
+    assert schema["excluded_features"] == sorted(
+        f for f in meta["dropped_features"] if f != "LoanID")
+
+
 @pytest.mark.slow
 def test_schema_dtypes_match_training_data(schema, training_df):
+    used = training_df[feature_names(schema)]
     assert {f["name"]: f["dtype"] for f in schema["features"]} == {
-        c: str(t) for c, t in training_df.drop(columns=["Default"]).dtypes.items()
+        c: str(t) for c, t in used.dtypes.items()
     }
 
 
@@ -122,7 +132,7 @@ def test_loan_term_is_a_select_of_training_terms(schema):
 
 
 def test_float_features_have_float_bounds_and_two_decimal_step(schema):
-    for name in ("DTIRatio", "InterestRate"):
+    for name in ("DTIRatio",):
         f = _feature(schema, name)
         assert all(isinstance(f[k], float) for k in ("min", "max", "default", "step")), name
         assert f["step"] == 0.01 and f["format"] == "%.2f"
@@ -240,4 +250,5 @@ def test_app_defaults_inside_training_range(training_ranges, tmp_path, monkeypat
             out_of_range.append(f"{feature}={widget.value!r} (train {lo}..{hi})")
 
     assert not out_of_range, "defaults outside training range: " + ", ".join(out_of_range)
-    assert seen == set(training_ranges), f"numeric features without a widget: {set(training_ranges) - seen}"
+    expected = set(training_ranges) & set(feature_names(load_schema(SCHEMA_PATH)))
+    assert seen == expected, f"numeric features without a widget: {expected - seen}"
