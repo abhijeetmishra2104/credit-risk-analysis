@@ -25,7 +25,7 @@ def group_report(groups, y, approved) -> pd.DataFrame:
     (non-default) applicants approved ("equal opportunity" true-positive rate)
     and the default rate among approved applicants."""
     frame = pd.DataFrame({
-        "group": np.asarray(groups),
+        "group": pd.Series(groups).reset_index(drop=True),  # keeps categorical order
         "y": np.asarray(y, dtype=float),
         "approved": np.asarray(approved, dtype=bool),
     })
