@@ -17,3 +17,16 @@ addopts = "-ra"
 markers = [
     "slow: tests that start the Streamlit app or read the full training CSV",
 ]
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+# Notebooks are jupytext sources paired with executed .ipynb files: editing
+# them means re-running the analysis, so they are not linted or reformatted.
+extend-exclude = ["notebooks"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "SIM"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["credit_risk"]
