@@ -167,3 +167,23 @@ def test_reason_codes_listed_for_a_declined_applicant(app):
 
 def test_app_does_not_read_the_training_data():
     assert "Loan_default.csv" not in APP_PATH.read_text(encoding="utf-8")
+
+
+def test_app_does_not_read_training_csv(tmp_path, monkeypatch):
+    """Run the app and an assessment with pandas.read_csv refusing the training file."""
+    import pandas as pd
+    from streamlit.testing.v1 import AppTest
+
+    real_read_csv = pd.read_csv
+
+    def guarded_read_csv(path, *args, **kwargs):
+        if "Loan_default" in str(path):
+            raise AssertionError(f"the app read the training data: {path}")
+        return real_read_csv(path, *args, **kwargs)
+
+    monkeypatch.setattr(pd, "read_csv", guarded_read_csv)
+    monkeypatch.setenv("CREDIT_DB_PATH", str(tmp_path / "history.db"))
+    monkeypatch.chdir(tmp_path)
+    at = assess(AppTest.from_file(str(APP_PATH), default_timeout=120).run())
+    assert not at.exception, at.exception
+    assert at.metric, "no assessment shown"
