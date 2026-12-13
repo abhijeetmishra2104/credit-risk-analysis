@@ -187,3 +187,21 @@ def test_app_does_not_read_training_csv(tmp_path, monkeypatch):
     at = assess(AppTest.from_file(str(APP_PATH), default_timeout=120).run())
     assert not at.exception, at.exception
     assert at.metric, "no assessment shown"
+
+
+def test_report_download_is_built_in_memory(tmp_path, monkeypatch):
+    from streamlit.testing.v1 import AppTest
+
+    work = tmp_path / "work"
+    work.mkdir()
+    monkeypatch.setenv("CREDIT_DB_PATH", str(tmp_path / "history.db"))
+    monkeypatch.chdir(work)
+    at = AppTest.from_file(str(APP_PATH), default_timeout=120).run()
+    at.text_input[0].set_value("Jane O'Brien-Smith")
+    next(b for b in at.button if "Assess" in b.label).click().run()
+    assert not at.exception, at.exception
+    downloads = at.get("download_button")
+    assert len(downloads) == 1
+    assert downloads[0].proto.label.endswith("Download Credit Report")
+    assert list(work.iterdir()) == []  # nothing written next to the app's cwd
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["history.db", "work"]
