@@ -9,3 +9,6 @@ __pycache__/
 .streamlit/secrets.toml
 *.egg-info/
 *_credit_report.pdf
+credit_history.db
+.env
+.coverage
