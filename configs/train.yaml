@@ -1,0 +1,96 @@
+# Training configuration for the credit-risk scorecard.
+#
+# Every value below was decided in notebooks/02_modeling and is recorded in
+# artifacts/model_meta.json. `python -m credit_risk.train --config configs/train.yaml`
+# refits with these fixed values; it does not search hyperparameters again.
+# Values computed from data (the Platt parameters, the score anchor odds, the
+# threshold t*, the band edges and every metric) are recomputed on each run.
+
+data:
+  path: Loan_default.csv  # relative to the repository root
+  target: Default
+  split:
+    train: 0.6
+    valid: 0.2
+    test: 0.2
+    seed: 42
+    stratified: true
+
+features:
+  - Age
+  - Income
+  - LoanAmount
+  - CreditScore
+  - MonthsEmployed
+  - NumCreditLines
+  - LoanTerm
+  - DTIRatio
+  - Education
+  - EmploymentType
+  - HasMortgage
+  - LoanPurpose
+  - HasCoSigner
+
+dropped_features:
+  LoanID: identifier, not a borrower attribute
+  InterestRate: "not available at decision time: the lender sets the rate after assessing risk (leakage)"
+  MaritalStatus: prohibited basis under ECOA / Regulation B (marital status)
+  HasDependents: proxy for familial status with no sound credit rationale (fair-lending policy)
+
+model:
+  name: "B: WoE scorecard"
+  type: WoE scorecard
+  woe:  # credit_risk.woe.WoEBinner
+    max_bins: 10
+    min_bin_share: 0.05
+    rare_share: 0.01
+    categorical: null  # null: object columns are categorical
+  logistic:  # sklearn LogisticRegression on the WoE values
+    C: 1.0
+    max_iter: 2000
+    solver: lbfgs
+  cv_folds: 3  # stratified CV AUC on train, reported in the metadata
+  selection:  # how the model was chosen (notebooks/02_modeling, section 4)
+    rule: highest validation AUC unless a simpler model (logistic or WoE scorecard) is within 0.005 AUC
+    chosen: "B: WoE scorecard"
+    runner_up:
+      name: XGBoost, tuned
+      params:
+        colsample_bytree: 0.6393232321183058
+        gamma: 4.541329429833269
+        learning_rate: 0.020496381951116718
+        max_depth: 3
+        min_child_weight: 44
+        n_estimators: 929
+        reg_lambda: 18.535796813856756
+        subsample: 0.6968221086046001
+
+calibration:
+  method: platt  # fitted on the validation split
+
+score_scaling:
+  anchor_score: 600  # score at the training base odds of repayment
+  pdo: 80  # points to double the odds
+  min: 300
+  max: 900
+
+decision:
+  assumptions:
+    lgd: 0.45  # Basel foundation-IRB LGD, senior unsecured
+    cof: 0.04  # cost of funds
+    avg_balance_factor: 0.5
+  threshold_grid:  # t* maximises realised validation profit over this grid
+    start: 0.01
+    stop: 0.60
+    step: 0.005
+  sensitivity:
+    lgd: [0.30, 0.45, 0.60]
+    cof: [0.02, 0.04, 0.06]
+  bands:  # upper PD edge as a multiple of t*; null means PD 1
+    - {name: "Approve – standard pricing", severity: success, pd_max_multiple: 0.5}
+    - {name: "Approve – risk-based pricing", severity: info, pd_max_multiple: 1.0}
+    - {name: "Refer to manual review", severity: warning, pd_max_multiple: 1.5}
+    - {name: "Decline", severity: error, pd_max_multiple: null}
+
+fairness:
+  age_62_plus_max_contribution: 0.0  # Regulation B: Age may not raise the PD of applicants 62+
