@@ -1,5 +1,7 @@
 -r requirements.txt
 pytest==9.2.0
+# FastAPI's TestClient
+httpx==0.29.0
 # Notebooks: write as jupytext .py, execute with nbconvert.
 jupyter==1.1.1
 nbconvert==7.18.0
