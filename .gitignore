@@ -1,14 +1,26 @@
+# Virtual environments and editors
+.venv/
 V-env/
 .vscode/
+
+# Python build and cache files
 __pycache__/
 *.pyc
-*.db
-.venv/
-__pycache__/
-*.pyc
-.streamlit/secrets.toml
 *.egg-info/
-*_credit_report.pdf
-credit_history.db
-.env
+.pytest_cache/
+.ruff_cache/
+.ipynb_checkpoints/
+
+# Test coverage
 .coverage
+coverage.xml
+htmlcov/
+
+# Local secrets
+.env
+.streamlit/secrets.toml
+
+# Data the app writes at run time
+*.db
+credit_history.db
+*_credit_report.pdf
