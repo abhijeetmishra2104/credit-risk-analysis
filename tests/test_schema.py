@@ -22,7 +22,7 @@ def schema():
 
 @pytest.fixture(scope="module")
 def model():
-    return joblib.load(ROOT / "credit_model.pkl")
+    return joblib.load(ROOT / "artifacts" / "model.joblib")
 
 
 def _feature(schema, name):
@@ -35,10 +35,20 @@ def test_schema_matches_model(schema, model):
     assert feature_names(schema) == list(model.feature_names_in_)
 
 
+def test_schema_matches_model_metadata(schema):
+    import json
+
+    meta = json.loads((ROOT / "artifacts" / "model_meta.json").read_text(encoding="utf-8"))
+    assert feature_names(schema) == meta["features"]
+    assert schema["excluded_features"] == sorted(
+        f for f in meta["dropped_features"] if f != "LoanID")
+
+
 @pytest.mark.slow
 def test_schema_dtypes_match_training_data(schema, training_df):
+    used = training_df[feature_names(schema)]
     assert {f["name"]: f["dtype"] for f in schema["features"]} == {
-        c: str(t) for c, t in training_df.drop(columns=["Default"]).dtypes.items()
+        c: str(t) for c, t in used.dtypes.items()
     }
 
 
@@ -50,8 +60,57 @@ def test_schema_file_is_up_to_date_with_training_data(schema, training_df):
     )
     builder = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(builder)
-    fresh = builder.build_schema(training_df, ROOT / "Loan_default.csv")
+    fresh = builder.build_schema(training_df, ROOT / "Loan_default.csv",
+                                 builder.excluded_from_meta())
     assert fresh == {**schema, "generated_at": None}
+
+
+def _builder():
+    spec = importlib.util.spec_from_file_location(
+        "build_feature_schema", ROOT / "scripts" / "build_feature_schema.py"
+    )
+    builder = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(builder)
+    return builder
+
+
+@pytest.fixture(scope="module")
+def small_df():
+    """Twenty training rows: enough to build a schema quickly."""
+    import pandas as pd
+
+    return pd.read_csv(ROOT / "Loan_default.csv", nrows=20).drop(columns=["LoanID"])
+
+
+def test_excluded_features_are_left_out_and_recorded(small_df):
+    builder = _builder()
+    out = builder.build_schema(small_df, ROOT / "Loan_default.csv",
+                               exclude=["InterestRate", "MaritalStatus"])
+    names = [f["name"] for f in out["features"]]
+    assert "InterestRate" not in names and "MaritalStatus" not in names
+    assert len(names) == small_df.shape[1] - 1 - 2  # minus target and the two excluded
+    assert out["excluded_features"] == ["InterestRate", "MaritalStatus"]
+
+
+def test_no_exclusion_adds_no_key(small_df):
+    out = _builder().build_schema(small_df, ROOT / "Loan_default.csv")
+    assert "excluded_features" not in out
+
+
+def test_excluding_an_unknown_column_fails(small_df):
+    with pytest.raises(KeyError, match="NotAColumn"):
+        _builder().build_schema(small_df, ROOT / "Loan_default.csv", exclude=["NotAColumn"])
+
+
+def test_exclusions_read_from_model_metadata(tmp_path):
+    import json
+
+    meta = tmp_path / "model_meta.json"
+    meta.write_text(json.dumps({"dropped_features": {"LoanID": "id", "HasDependents": "x",
+                                                     "InterestRate": "y"}}))
+    builder = _builder()
+    assert builder.excluded_from_meta(meta) == ["HasDependents", "InterestRate"]
+    assert builder.excluded_from_meta(tmp_path / "missing.json") == []
 
 
 def test_numeric_defaults_lie_inside_training_range(schema):
@@ -73,7 +132,7 @@ def test_loan_term_is_a_select_of_training_terms(schema):
 
 
 def test_float_features_have_float_bounds_and_two_decimal_step(schema):
-    for name in ("DTIRatio", "InterestRate"):
+    for name in ("DTIRatio",):
         f = _feature(schema, name)
         assert all(isinstance(f[k], float) for k in ("min", "max", "default", "step")), name
         assert f["step"] == 0.01 and f["format"] == "%.2f"
@@ -191,4 +250,5 @@ def test_app_defaults_inside_training_range(training_ranges, tmp_path, monkeypat
             out_of_range.append(f"{feature}={widget.value!r} (train {lo}..{hi})")
 
     assert not out_of_range, "defaults outside training range: " + ", ".join(out_of_range)
-    assert seen == set(training_ranges), f"numeric features without a widget: {set(training_ranges) - seen}"
+    expected = set(training_ranges) & set(feature_names(load_schema(SCHEMA_PATH)))
+    assert seen == expected, f"numeric features without a widget: {expected - seen}"
