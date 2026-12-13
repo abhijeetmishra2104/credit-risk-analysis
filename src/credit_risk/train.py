@@ -223,9 +223,26 @@ class TrainResult:
     paths: dict[str, Path]
 
 
-def train(cfg: dict, output_dir: str | Path = DEFAULT_OUTPUT,
-          now: datetime | None = None) -> TrainResult:
-    """Run the whole pipeline from the config and write the artifacts."""
+def selection_record(cfg: dict, evidence: dict | None = None) -> dict:
+    """How the model was chosen: the config's record, plus any evidence (e.g. the
+    notebook's validation AUCs) merged one level deep."""
+    record = {k: (dict(v) if isinstance(v, dict) else v)
+              for k, v in cfg["model"].get("selection", {}).items()}
+    for key, value in (evidence or {}).items():
+        if isinstance(value, dict) and isinstance(record.get(key), dict):
+            record[key] = {**record[key], **value}
+        else:
+            record[key] = value
+    return record
+
+
+def train(cfg: dict, output_dir: str | Path = DEFAULT_OUTPUT, now: datetime | None = None,
+          selection_evidence: dict | None = None) -> TrainResult:
+    """Run the whole pipeline from the config and write the artifacts.
+
+    ``selection_evidence`` is added to the metadata's model selection record;
+    notebooks/02_modeling passes the model comparison it ran.
+    """
     t0 = time.perf_counter()
     now = now or datetime.now(timezone.utc)
     features, target = cfg["features"], cfg["data"]["target"]
@@ -289,7 +306,7 @@ def train(cfg: dict, output_dir: str | Path = DEFAULT_OUTPUT,
             "intercept": float(lr_step.intercept_[0]),
             "cv_auc_mean": cv_mean,
             "cv_auc_std": cv_std,
-            "selection": cfg["model"].get("selection", {}),
+            "selection": selection_record(cfg, selection_evidence),
         },
         "calibration": calibrator.to_dict(),
         "score_scaling": scale.to_dict(),

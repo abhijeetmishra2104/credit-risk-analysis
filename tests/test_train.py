@@ -143,3 +143,13 @@ def test_config_resolves_relative_data_path():
     cfg = tr.load_config()
     assert cfg["data"]["path"].is_absolute()
     assert cfg["data"]["path"].name == "Loan_default.csv"
+
+
+def test_selection_evidence_is_merged_into_the_record():
+    cfg = tr.load_config()
+    record = tr.selection_record(cfg, {"valid_auc": {"A": 0.7},
+                                       "runner_up": {"cv_auc_mean": 0.72}})
+    assert record["valid_auc"] == {"A": 0.7}
+    assert record["runner_up"]["cv_auc_mean"] == 0.72
+    assert record["runner_up"]["params"] == cfg["model"]["selection"]["runner_up"]["params"]
+    assert "cv_auc_mean" not in cfg["model"]["selection"]["runner_up"]  # config untouched
