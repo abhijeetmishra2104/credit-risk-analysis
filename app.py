@@ -1,3 +1,4 @@
+import json
 import os
 from pathlib import Path
 
@@ -26,29 +27,52 @@ DB_PATH = Path(os.environ.get("CREDIT_DB_PATH", BASE_DIR / "credit_history.db"))
 st.set_page_config(page_title="Industrial Credit Risk System", layout="wide")
 
 # ---------------- LOAD MODEL ----------------
-# Scorecard, calibration, score scale, risk bands and the feature schema, all
-# from artifacts/ (written by python -m credit_risk.train). Every assessment
-# goes through model.assess(), the same path the API uses.
-model = CreditRiskModel.load(ARTIFACTS_DIR)
+# Streamlit reruns this script on every widget change, so loading is cached.
+# cache_data: plain JSON, copied for each caller. cache_resource: one shared
+# model and one DB connection per process. The model's cache key includes the
+# artifacts path and model_version, so a retrained model is picked up.
+@st.cache_data
+def load_metadata(artifacts_dir: str) -> dict:
+    return json.loads((Path(artifacts_dir) / "model_meta.json").read_text(encoding="utf-8"))
+
+
+@st.cache_resource
+def load_assessment_model(artifacts_dir: str, model_version: str) -> CreditRiskModel:
+    """Scorecard, calibration, score scale, bands, schema and explainer, from
+    artifacts/ (written by python -m credit_risk.train). Every assessment goes
+    through model.assess(), the same path the API uses."""
+    model = CreditRiskModel.load(artifacts_dir)
+    if model.version != model_version:
+        raise RuntimeError(f"artifacts changed while loading: {model.version} != {model_version}")
+    return model
+
+
+model = load_assessment_model(str(ARTIFACTS_DIR),
+                              load_metadata(str(ARTIFACTS_DIR))["model_version"])
 schema = model.schema
 
-# ---------------- DATABASE ----------------
-conn = sqlite3.connect(DB_PATH, check_same_thread=False)
-cur = conn.cursor()
 
-# New table: the old "history" table stored the retired linear 300-900 score.
-cur.execute("""
-CREATE TABLE IF NOT EXISTS assessments (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    name TEXT,
-    probability_of_default REAL,
-    risk_score INTEGER,
-    decision TEXT,
-    model_version TEXT,
-    timestamp DATETIME DEFAULT CURRENT_TIMESTAMP
-)
-""")
-conn.commit()
+# ---------------- DATABASE ----------------
+@st.cache_resource
+def get_connection(db_path: str) -> sqlite3.Connection:
+    conn = sqlite3.connect(db_path, check_same_thread=False)
+    # New table: the old "history" table stored the retired linear 300-900 score.
+    conn.execute("""
+    CREATE TABLE IF NOT EXISTS assessments (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        name TEXT,
+        probability_of_default REAL,
+        risk_score INTEGER,
+        decision TEXT,
+        model_version TEXT,
+        timestamp DATETIME DEFAULT CURRENT_TIMESTAMP
+    )
+    """)
+    conn.commit()
+    return conn
+
+
+conn = get_connection(str(DB_PATH))
 
 # ---------------- PDF ----------------
 def generate_pdf(name, prob, risk_score, decision):
@@ -168,7 +192,7 @@ if st.button("🔍 Assess Credit Risk"):
     prob, risk_score = assessment.pd, assessment.score
 
     # Save history
-    cur.execute(
+    conn.execute(
         "INSERT INTO assessments (name, probability_of_default, risk_score, decision, "
         "model_version) VALUES (?, ?, ?, ?, ?)",
         (name, prob, risk_score, assessment.decision, assessment.model_version)
