@@ -21,7 +21,7 @@ ARTIFACTS_DIR = SETTINGS.artifacts_dir
 DB_PATH = SETTINGS.db_path
 
 # ---------------- CONFIG ----------------
-st.set_page_config(page_title="Industrial Credit Risk System", layout="wide")
+st.set_page_config(page_title="Credit Risk Assessment", layout="wide")
 
 
 # ---------------- LOAD MODEL ----------------
@@ -95,7 +95,7 @@ def waterfall_figure(explanation):
 
 
 # ---------------- UI ----------------
-st.title("🏦 Industrial Credit Risk Assessment System")
+st.title("🏦 Credit Risk Assessment")
 st.caption("WoE scorecard • Calibrated PD • Cost-based risk bands • SHAP explanations")
 
 name = st.text_input("Applicant Name", max_chars=NAME_MAX_LENGTH).strip()

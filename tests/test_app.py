@@ -308,3 +308,8 @@ def test_admin_view_shows_every_session(tmp_path, monkeypatch):
     admin = AppTest.from_file(str(APP_PATH), default_timeout=120).run()
     assert admin.dataframe[0].value.empty  # own session: nothing yet
     assert APPLICANT in admin.dataframe[1].value["applicant_name"].tolist()
+
+
+def test_title_names_the_app(app):
+    assert app.title[0].value == "🏦 Credit Risk Assessment"
+    assert "Industrial" not in APP_PATH.read_text(encoding="utf-8")
