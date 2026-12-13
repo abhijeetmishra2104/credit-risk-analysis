@@ -1,0 +1,14 @@
+# Streamlit settings for local runs, Docker and Streamlit Community Cloud.
+[server]
+headless = true
+maxUploadSize = 1  # the app takes no uploads
+
+[browser]
+gatherUsageStats = false
+
+[client]
+toolbarMode = "minimal"
+
+[theme]
+base = "light"
+primaryColor = "#257de0"

@@ -8,6 +8,7 @@
 !bank_logo.png
 !src/
 !artifacts/
+!.streamlit/config.toml
 **/__pycache__
 **/*.pyc
 **/*.egg-info
