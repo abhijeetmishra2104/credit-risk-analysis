@@ -71,3 +71,14 @@ def test_load_data_reads_valid_file(frame, tmp_path):
     path = tmp_path / "ok.csv"
     frame.to_csv(path, index=False)
     assert load_data(path).shape == frame.shape
+
+
+def test_split_fractions_can_be_passed_in(frame):
+    splits = split_data(frame, fractions={"train": 0.5, "valid": 0.25, "test": 0.25})
+    assert [len(s) for s in splits] == pytest.approx([len(frame) * f for f in (0.5, 0.25, 0.25)],
+                                                     abs=1)
+
+
+def test_split_fractions_must_sum_to_one(frame):
+    with pytest.raises(ValueError, match="sum to 1"):
+        split_data(frame, fractions={"train": 0.6, "valid": 0.3, "test": 0.2})

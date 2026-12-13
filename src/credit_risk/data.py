@@ -58,12 +58,15 @@ def load_data(path: str | Path = DATA_PATH) -> pd.DataFrame:
     return df
 
 
-def split_data(df: pd.DataFrame, seed: int = SEED) -> Splits:
-    """Stratified 60/20/20 train/valid/test split on the target."""
+def split_data(df: pd.DataFrame, seed: int = SEED,
+               fractions: dict[str, float] = SPLIT_FRACTIONS) -> Splits:
+    """Stratified train/valid/test split on the target (60/20/20 by default)."""
+    if abs(sum(fractions[k] for k in ("train", "valid", "test")) - 1) > 1e-9:
+        raise ValueError(f"split fractions must sum to 1: {fractions}")
     rest, test = train_test_split(
-        df, test_size=SPLIT_FRACTIONS["test"], stratify=df[TARGET], random_state=seed
+        df, test_size=fractions["test"], stratify=df[TARGET], random_state=seed
     )
-    valid_share = SPLIT_FRACTIONS["valid"] / (1 - SPLIT_FRACTIONS["test"])
+    valid_share = fractions["valid"] / (1 - fractions["test"])
     train, valid = train_test_split(
         rest, test_size=valid_share, stratify=rest[TARGET], random_state=seed
     )
