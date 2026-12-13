@@ -24,25 +24,19 @@
 
 # %%
 import json
-import platform
 import time
 import warnings
-from datetime import datetime, timezone
 
 import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 import shap
-import sklearn
-import xgboost
 from scipy import stats
 from scipy.special import expit
 from sklearn.linear_model import LinearRegression
 
-from credit_risk.data import (
-    CATEGORICAL, DATA_PATH, NUMERIC, ROOT, SEED, SPLIT_FRACTIONS, TARGET,
-    load_data, sha256_of, split_data, xy,
-)
+from credit_risk import train as tr
+from credit_risk.data import CATEGORICAL, NUMERIC, ROOT, SEED, TARGET, load_data, xy
 from credit_risk.fairness import age_band
 from credit_risk.metrics import score_metrics
 from credit_risk.models import LEGACY_XGB_PARAMS, logistic_pipeline, xgb_pipeline
@@ -60,13 +54,13 @@ REPORTS = ROOT / "reports"
 ARTIFACTS = ROOT / "artifacts"
 REPORTS.mkdir(exist_ok=True)
 
-df = load_data()
-splits = split_data(df)
+# configs/train.yaml records the decisions this notebook makes; the saved model is
+# built from it by credit_risk.train (section 12), the same code as
+# `python -m credit_risk.train`.
+CONFIG = tr.load_config()
+df = load_data(CONFIG["data"]["path"])
+splits = tr.split(df, CONFIG)
 train, valid, test = splits
-data_info = {
-    "file": DATA_PATH.name, "sha256": sha256_of(DATA_PATH), "rows": len(df),
-    "default_rate": round(float(df[TARGET].mean()), 4),
-}
 pd.DataFrame({
     "rows": [len(p) for p in splits],
     "default_rate": [p[TARGET].mean() for p in splits],
@@ -222,6 +216,8 @@ FEATURES = NO_FAMILY if KEEP_AGE else NO_AGE
 if not KEEP_AGE:
     dropped_features["Age"] = "applicants 62+ scored worse because of age (Regulation B)"
 print(f"Keep Age: {KEEP_AGE}. Final feature set ({len(FEATURES)}): {FEATURES}")
+assert FEATURES == CONFIG["features"], "record the chosen features in configs/train.yaml"
+assert dropped_features == CONFIG["dropped_features"], "record the reasons in configs/train.yaml"
 age_auc
 
 # %% [markdown]
@@ -265,13 +261,12 @@ age_auc
 from scipy.stats import loguniform, randint, uniform
 from sklearn.model_selection import RandomizedSearchCV, StratifiedKFold
 
-from credit_risk.woe import make_scorecard
 
 X_train, y_train = xy(train, FEATURES)
 candidates = {}
 
 candidates["A: logistic regression"] = logistic_pipeline(FEATURES).fit(X_train, y_train)
-candidates["B: WoE scorecard"] = make_scorecard().fit(X_train, y_train)
+candidates["B: WoE scorecard"] = tr.fit_model(train, CONFIG)  # the model train.py fits
 candidates["XGBoost, legacy settings"] = fit(xgb_pipeline, FEATURES, **LEGACY_XGB_PARAMS)
 
 search_space = {
@@ -362,6 +357,7 @@ for name in SIMPLE:
     print(f"  {name}: {selection.loc[name, 'roc_auc']:.4f}, gap {gap:.4f} "
           f"({'within' if gap <= 0.005 else 'outside'} 0.005)")
 print(f"chosen model: {chosen_name}")
+assert chosen_name == CONFIG["model"]["selection"]["chosen"], "update configs/train.yaml"
 
 pd.DataFrame(comparison_rows).to_csv(REPORTS / "model_comparison.csv", index=False)
 
@@ -413,7 +409,7 @@ coef_table.sort_values("IV (train)", ascending=False).round(4)
 # %%
 from credit_risk.metrics import calibration_table, expected_calibration_error
 from credit_risk.models import margin
-from credit_risk.scoring import PlattCalibrator, cross_fit_predict
+from credit_risk.scoring import cross_fit_predict
 from sklearn.metrics import brier_score_loss, log_loss
 
 y_valid = valid[TARGET].to_numpy()
@@ -447,7 +443,7 @@ plt.show()
 
 # %%
 assert CAL_METHOD == "platt", "isotonic would need a non-linear explanation path"
-calibrator = PlattCalibrator().fit(margin_valid, y_valid)
+calibrator = tr.fit_calibrator(chosen, valid, CONFIG)
 pd_valid = calibrator.predict(margin_valid)
 print(f"Platt fitted on all validation rows: a = {calibrator.a:.6f}, b = {calibrator.b:.6f}")
 valid_metrics = score_metrics(y_valid, pd_valid)
@@ -481,19 +477,17 @@ pd.Series(valid_metrics)
 # highest profit.
 
 # %%
-from credit_risk.economics import (
-    DEFAULT_ASSUMPTIONS, breakeven_pd, optimal_threshold, profit_curve,
-)
+from credit_risk.economics import breakeven_pd, profit_curve
 
-curve = profit_curve(y_valid, pd_valid, valid, **DEFAULT_ASSUMPTIONS)
-t_star, profit_star, approval_star = optimal_threshold(y_valid, pd_valid, valid,
-                                                       **DEFAULT_ASSUMPTIONS)
+ASSUMPTIONS = CONFIG["decision"]["assumptions"]
+curve = profit_curve(y_valid, pd_valid, valid, thresholds=tr.thresholds(CONFIG), **ASSUMPTIONS)
+t_star, profit_star, approval_star = tr.choose_threshold(y_valid, pd_valid, valid, CONFIG)
 approve_all = profit_curve(y_valid, pd_valid, valid, thresholds=[1.0],
-                           **DEFAULT_ASSUMPTIONS).iloc[0]
+                           **ASSUMPTIONS).iloc[0]
 # The old app approved scores >= 750 with score = 900 - 600 * PD, i.e. PD <= 0.25.
 OLD_CUTOFF_PD = (900 - 750) / 600
 old = profit_curve(y_valid, pd_valid, valid, thresholds=[OLD_CUTOFF_PD],
-                   **DEFAULT_ASSUMPTIONS).iloc[0]
+                   **ASSUMPTIONS).iloc[0]
 at_star = curve.loc[curve["threshold"] == t_star].iloc[0]
 policies = pd.DataFrame([
     {"policy": f"t* = {t_star:.3f}", "profit": profit_star, "approval_rate": approval_star,
@@ -532,14 +526,7 @@ plt.show()
 # **Sensitivity of t\*** to the two assumptions that matter most.
 
 # %%
-sens_rows = []
-for lgd in (0.30, 0.45, 0.60):
-    for cof in (0.02, 0.04, 0.06):
-        t, prof, rate = optimal_threshold(y_valid, pd_valid, valid, lgd=lgd, cof=cof,
-                                          avg_balance_factor=0.5)
-        sens_rows.append({"lgd": lgd, "cof": cof, "t_star": t, "profit": prof,
-                          "approval_rate": rate})
-sensitivity = pd.DataFrame(sens_rows)
+sensitivity = pd.DataFrame(tr.threshold_sensitivity(y_valid, pd_valid, valid, CONFIG))
 sensitivity.pivot(index="lgd", columns="cof", values="t_star")
 
 # %%
@@ -552,8 +539,8 @@ sensitivity.pivot(index="lgd", columns="cof", values="approval_rate").round(4)
 
 # %%
 typical_rate, typical_term = valid["InterestRate"].median(), valid["LoanTerm"].median()
-typical_breakeven = float(breakeven_pd(typical_rate, typical_term, **DEFAULT_ASSUMPTIONS))
-loan_breakeven = breakeven_pd(valid["InterestRate"], valid["LoanTerm"], **DEFAULT_ASSUMPTIONS)
+typical_breakeven = float(breakeven_pd(typical_rate, typical_term, **ASSUMPTIONS))
+loan_breakeven = breakeven_pd(valid["InterestRate"], valid["LoanTerm"], **ASSUMPTIONS)
 print(f"typical loan (median rate {typical_rate:.2f}%, median term {typical_term:.0f} months): "
       f"break-even PD = {typical_breakeven:.4f}; t* = {t_star:.3f}")
 pd.Series(loan_breakeven).describe(percentiles=[0.1, 0.25, 0.5, 0.75, 0.9]).round(4)
@@ -596,18 +583,19 @@ pd.Series(loan_breakeven).describe(percentiles=[0.1, 0.25, 0.5, 0.75, 0.9]).roun
 # > 1.5·t\* *Decline*. Knock-out policy rules still override the bands in the app.
 
 # %%
-from credit_risk.scoring import ScoreScale, assign_band, choose_pdo, make_bands, pd_to_score
+from credit_risk.scoring import assign_band, choose_pdo, pd_to_score
 
 train_rate = float(train[TARGET].mean())
 anchor_odds = (1 - train_rate) / train_rate
 pdo, pdo_table = choose_pdo(pd_valid, anchor_odds=anchor_odds)
-scale = ScoreScale(anchor_score=600, anchor_odds=anchor_odds, pdo=pdo, min=300, max=900)
+scale = tr.score_scale(train, CONFIG)
+assert scale.pdo == pdo and scale.anchor_odds == anchor_odds, "update configs/train.yaml"
 print(f"training default rate {train_rate:.4f} -> anchor odds {anchor_odds:.4f}:1 at 600; "
       f"chosen PDO = {pdo:g} (factor {scale.factor:.4f}, offset {scale.offset:.4f})")
 pdo_table.round(1)
 
 # %%
-bands = make_bands(t_star, scale)
+bands = tr.risk_bands(t_star, scale, CONFIG)
 valid_band = pd.Series([assign_band(p, bands)["name"] for p in pd_valid], index=valid.index)
 band_table = pd.DataFrame(bands).set_index("name")
 band_table["valid share"] = valid_band.value_counts(normalize=True).reindex(band_table.index)
@@ -693,7 +681,7 @@ points.loc[["Age", "Income", "EmploymentType"]].round(3)
 
 # %%
 y_test = test[TARGET].to_numpy()
-pd_test = calibrator.predict(margin(chosen, test[FEATURES]))
+pd_test = tr.predict_pd(chosen, calibrator, test, CONFIG)
 test_rows = []
 for name, pipe in candidates.items():
     p = pd_test if name == chosen_name else pipe.predict_proba(test[FEATURES])[:, 1]
@@ -706,20 +694,16 @@ print(f"test AUC gap, best model minus chosen scorecard: "
 test_table
 
 # %%
-from credit_risk.metrics import gains_table, threshold_metrics
+from credit_risk.metrics import gains_table
 
-test_metrics = score_metrics(y_test, pd_test)
-at_threshold = threshold_metrics(y_test, pd_test, t_star)
-test_curve = profit_curve(y_test, pd_test, test, thresholds=[t_star, 1.0], **DEFAULT_ASSUMPTIONS)
-at_threshold["profit"] = float(test_curve["profit"].iloc[0])
-at_threshold["profit_approve_all"] = float(test_curve["profit"].iloc[1])
-at_threshold["profit_vs_approve_all"] = at_threshold["profit"] - at_threshold["profit_approve_all"]
+# Threshold-free metrics, outcomes at t* and realised profit (credit_risk.train.evaluate).
+test_eval = tr.evaluate(y_test, pd_test, test, t_star, CONFIG)
 print(f"confusion matrix at t* = {t_star} (positive = declined as a predicted default):")
-print(pd.DataFrame([[at_threshold["tn"], at_threshold["fp"]],
-                    [at_threshold["fn"], at_threshold["tp"]]],
+print(pd.DataFrame([[test_eval["tn"], test_eval["fp"]],
+                    [test_eval["fn"], test_eval["tp"]]],
                    index=["actual good", "actual default"],
                    columns=["approved", "declined"]))
-pd.Series(at_threshold).drop(["tn", "fp", "fn", "tp"]).to_frame("test")
+pd.Series(test_eval).drop(["tn", "fp", "fn", "tp"]).to_frame("test")
 
 # %%
 gains = gains_table(y_test, pd_test, n=10)
@@ -946,102 +930,36 @@ psi_table.round(5)
 # %% [markdown]
 # ## 12. Save the model, its metadata and the reports
 #
-# `artifacts/model.joblib` is the fitted scorecard pipeline (uncalibrated; the Platt
-# parameters are in the metadata). `artifacts/model_meta.json` holds everything else the app
-# and monitoring need. After this notebook runs, regenerate the app's form with
-# `python scripts/build_feature_schema.py`, which reads the dropped features from the metadata.
+# The saved artifacts are written by `credit_risk.train.train`, the code behind
+# `python -m credit_risk.train`, from `configs/train.yaml`: `artifacts/model.joblib` (the
+# fitted scorecard pipeline, uncalibrated; the Platt parameters are in the metadata),
+# `artifacts/model_meta.json` and `artifacts/feature_schema.json`. The cell checks that the
+# model it saves is exactly the one analysed above, then adds this notebook's model comparison
+# to the metadata and writes the reports.
 
 # %%
-import os
-import subprocess
+result = tr.train(CONFIG, ARTIFACTS, selection_evidence={
+    "valid_auc": selection["roc_auc"].to_dict(),
+    "runner_up": {"cv_auc_mean": cv_auc_mean, "cv_auc_std": cv_auc_std},
+})
+meta = result.meta
+np.testing.assert_array_equal(result.pipeline.named_steps["model"].coef_,
+                              chosen.named_steps["model"].coef_)
+assert (result.calibrator.a, result.calibrator.b) == (calibrator.a, calibrator.b)
+assert meta["decision"]["threshold_pd"] == t_star and meta["decision"]["bands"] == bands
+assert meta["metrics"]["test"] == test_eval
+print(f"chosen model, 3-fold CV AUC on train: {meta['model']['cv_auc_mean']:.4f} "
+      f"± {meta['model']['cv_auc_std']:.4f}")
 
-import joblib
-from sklearn.model_selection import cross_val_score
-
-cv_chosen = cross_val_score(make_scorecard(), X_train, y_train, scoring="roc_auc",
-                            cv=StratifiedKFold(3, shuffle=True, random_state=SEED))
-print(f"chosen model, 3-fold CV AUC on train: {cv_chosen.mean():.4f} ± {cv_chosen.std():.4f}")
-
-git_env = {k: v for k, v in os.environ.items() if not k.startswith("Malloc")}
-git_sha = subprocess.run(["git", "rev-parse", "--short", "HEAD"], cwd=ROOT, env=git_env,
-                         capture_output=True, text=True).stdout.strip() or "nogit"
-now = datetime.now(timezone.utc)
-woe_step, lr_step = chosen.named_steps["preprocessor"], chosen.named_steps["model"]
-
-
-def jsonable(d):
-    return json.loads(pd.Series(d).to_json()) if isinstance(d, dict) else d
-
-
-feature_reference = {}
-for f in FEATURES:
-    if f in NUMERIC:
-        feature_reference[f] = {"type": "numeric", "decile_edges":
-                                np.quantile(train[f], np.linspace(0, 1, 11)[1:-1]).tolist()}
-    else:
-        feature_reference[f] = {"type": "categorical", "level_shares":
-                                train[f].value_counts(normalize=True).sort_index().to_dict()}
-
-meta = {
-    "model_version": f"{now:%Y%m%d}-{git_sha}",
-    "trained_at": now.isoformat(timespec="seconds"),
-    "data": {**data_info, "split": {**SPLIT_FRACTIONS, "seed": SEED, "stratified": True},
-             "split_rows": {"train": len(train), "valid": len(valid), "test": len(test)}},
-    "features": FEATURES,
-    "dropped_features": dropped_features,
-    "model": {
-        "type": "WoE scorecard",
-        "estimator": "LogisticRegression",
-        "pipeline": "Pipeline(preprocessor=WoEBinner, model=LogisticRegression)",
-        "params": {"woe": woe_step.get_params(), "logistic": {
-            k: v for k, v in lr_step.get_params().items() if k in ("C", "max_iter", "solver")}},
-        "coefficients": dict(zip(FEATURES, map(float, lr_step.coef_[0]))),
-        "intercept": float(lr_step.intercept_[0]),
-        "cv_auc_mean": float(cv_chosen.mean()),
-        "cv_auc_std": float(cv_chosen.std()),
-        "selection": {
-            "rule": "highest validation AUC unless a simpler model (logistic or WoE "
-                    "scorecard) is within 0.005 AUC",
-            "valid_auc": selection["roc_auc"].to_dict(),
-            "chosen": chosen_name,
-            "runner_up": {"name": "XGBoost, tuned", "params": best_params,
-                          "cv_auc_mean": cv_auc_mean, "cv_auc_std": cv_auc_std},
-        },
-    },
-    "calibration": calibrator.to_dict(),
-    "score_scaling": scale.to_dict(),
-    "decision": {
-        "threshold_pd": t_star,
-        "assumptions": DEFAULT_ASSUMPTIONS,
-        "sensitivity": sensitivity.to_dict(orient="records"),
-        "bands": bands,
-    },
-    "metrics": {
-        "valid": {**valid_metrics, **{k: v for k, v in
-                                      threshold_metrics(y_valid, pd_valid, t_star).items()}},
-        "test": {**test_metrics, **at_threshold},
-    },
-    "monitoring": {"score_decile_edges": score_edges.tolist(),
-                   "feature_reference": feature_reference},
-    "versions": {"python": platform.python_version(), "sklearn": sklearn.__version__,
-                 "xgboost": xgboost.__version__, "shap": shap.__version__,
-                 "pandas": pd.__version__, "numpy": np.__version__},
-}
-
-ARTIFACTS.mkdir(exist_ok=True)
-joblib.dump(chosen, ARTIFACTS / "model.joblib")
-(ARTIFACTS / "model_meta.json").write_text(json.dumps(meta, indent=2, default=float) + "\n")
 report = {
     "model_version": meta["model_version"],
     "chosen_model": chosen_name,
     "threshold_pd": t_star,
-    "test": {"chosen": {**test_metrics, **at_threshold},
-             "all_models": test_table.to_dict(orient="index")},
+    "test": {"chosen": test_eval, "all_models": test_table.to_dict(orient="index")},
     "valid": {"chosen": meta["metrics"]["valid"]},
 }
 (REPORTS / "metrics.json").write_text(json.dumps(report, indent=2, default=float) + "\n")
 pd.DataFrame(comparison_rows).to_csv(REPORTS / "model_comparison.csv", index=False)
 print("saved:", ", ".join(str(p.relative_to(ROOT)) for p in [
-    ARTIFACTS / "model.joblib", ARTIFACTS / "model_meta.json", REPORTS / "metrics.json",
-    REPORTS / "model_comparison.csv", REPORTS / "gains_table.csv", REPORTS / "fairness.csv",
-    REPORTS / "scorecard_points.csv"]))
+    *result.paths.values(), REPORTS / "metrics.json", REPORTS / "model_comparison.csv",
+    REPORTS / "gains_table.csv", REPORTS / "fairness.csv", REPORTS / "scorecard_points.csv"]))
