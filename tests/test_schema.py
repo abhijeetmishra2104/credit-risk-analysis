@@ -1,11 +1,10 @@
 """Feature schema: generated from the training data and used to build the app form."""
 
-import importlib.util
-
 import joblib
 import pytest
 
 from conftest import APP_PATH, ROOT, SCHEMA_PATH
+from credit_risk import schema_builder as builder
 from credit_risk.schema import (
     defaults,
     feature_names,
@@ -55,23 +54,9 @@ def test_schema_dtypes_match_training_data(schema, training_df):
 @pytest.mark.slow
 def test_schema_file_is_up_to_date_with_training_data(schema, training_df):
     """Regenerating from the CSV gives the committed schema (apart from its timestamp)."""
-    spec = importlib.util.spec_from_file_location(
-        "build_feature_schema", ROOT / "scripts" / "build_feature_schema.py"
-    )
-    builder = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(builder)
     fresh = builder.build_schema(training_df, ROOT / "Loan_default.csv",
                                  builder.excluded_from_meta())
     assert fresh == {**schema, "generated_at": None}
-
-
-def _builder():
-    spec = importlib.util.spec_from_file_location(
-        "build_feature_schema", ROOT / "scripts" / "build_feature_schema.py"
-    )
-    builder = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(builder)
-    return builder
 
 
 @pytest.fixture(scope="module")
@@ -83,7 +68,6 @@ def small_df():
 
 
 def test_excluded_features_are_left_out_and_recorded(small_df):
-    builder = _builder()
     out = builder.build_schema(small_df, ROOT / "Loan_default.csv",
                                exclude=["InterestRate", "MaritalStatus"])
     names = [f["name"] for f in out["features"]]
@@ -93,13 +77,13 @@ def test_excluded_features_are_left_out_and_recorded(small_df):
 
 
 def test_no_exclusion_adds_no_key(small_df):
-    out = _builder().build_schema(small_df, ROOT / "Loan_default.csv")
+    out = builder.build_schema(small_df, ROOT / "Loan_default.csv")
     assert "excluded_features" not in out
 
 
 def test_excluding_an_unknown_column_fails(small_df):
     with pytest.raises(KeyError, match="NotAColumn"):
-        _builder().build_schema(small_df, ROOT / "Loan_default.csv", exclude=["NotAColumn"])
+        builder.build_schema(small_df, ROOT / "Loan_default.csv", exclude=["NotAColumn"])
 
 
 def test_exclusions_read_from_model_metadata(tmp_path):
@@ -108,7 +92,6 @@ def test_exclusions_read_from_model_metadata(tmp_path):
     meta = tmp_path / "model_meta.json"
     meta.write_text(json.dumps({"dropped_features": {"LoanID": "id", "HasDependents": "x",
                                                      "InterestRate": "y"}}))
-    builder = _builder()
     assert builder.excluded_from_meta(meta) == ["HasDependents", "InterestRate"]
     assert builder.excluded_from_meta(tmp_path / "missing.json") == []
 
