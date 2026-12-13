@@ -18,9 +18,11 @@ from credit_risk.scoring import PlattCalibrator, ScoreScale, pd_to_score
 ARTIFACTS = ROOT / "artifacts"
 
 CONTRACT = {
-    "model_version": None, "trained_at": None,
+    "model_version": None,
+    "trained_at": None,
     "data": ["file", "sha256", "rows", "default_rate", "split"],
-    "features": None, "dropped_features": None,
+    "features": None,
+    "dropped_features": None,
     "model": ["type", "params", "cv_auc_mean", "cv_auc_std"],
     "calibration": ["method", "a", "b"],
     "score_scaling": ["anchor_score", "anchor_odds", "pdo", "min", "max"],
@@ -64,15 +66,20 @@ def test_data_provenance_matches_the_csv(meta):
     from credit_risk.data import sha256_of
 
     assert meta["data"]["sha256"] == sha256_of(ROOT / meta["data"]["file"])
-    assert meta["data"]["split"] == {"train": 0.6, "valid": 0.2, "test": 0.2,
-                                     "seed": 42, "stratified": True}
+    assert meta["data"]["split"] == {
+        "train": 0.6,
+        "valid": 0.2,
+        "test": 0.2,
+        "seed": 42,
+        "stratified": True,
+    }
 
 
 def test_bands_are_ordered_and_cover_unit_interval(meta):
     bands = meta["decision"]["bands"]
     edges = [b["pd_max"] for b in bands]
     assert edges == sorted(edges) and len(set(edges)) == len(edges)
-    assert 0 < edges[0] and edges[-1] == 1.0
+    assert edges[0] > 0 and edges[-1] == 1.0
     scores = [b["score_min"] for b in bands]
     assert scores == sorted(scores, reverse=True)
     assert [b["severity"] for b in bands] == ["success", "info", "warning", "error"]

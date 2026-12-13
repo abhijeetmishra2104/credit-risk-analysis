@@ -8,7 +8,7 @@ name would be interpreted as markup or crash the build.
 from __future__ import annotations
 
 import re
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from io import BytesIO
 from pathlib import Path
 from xml.sax.saxutils import escape
@@ -42,11 +42,16 @@ def _format_value(value) -> str:
     return str(value)
 
 
-def build_pdf(assessment: Assessment, applicant_name: str, *,
-              generated_at: datetime | None = None, logo_path: Path | None = LOGO_PATH,
-              compress: bool = True) -> bytes:
+def build_pdf(
+    assessment: Assessment,
+    applicant_name: str,
+    *,
+    generated_at: datetime | None = None,
+    logo_path: Path | None = LOGO_PATH,
+    compress: bool = True,
+) -> bytes:
     """The report as PDF bytes. ``compress=False`` leaves the text searchable (tests)."""
-    generated_at = generated_at or datetime.now(timezone.utc)
+    generated_at = generated_at or datetime.now(UTC)
     styles = getSampleStyleSheet()
     normal = styles["Normal"]
 
@@ -70,8 +75,10 @@ def build_pdf(assessment: Assessment, applicant_name: str, *,
     content.append(para("<b>Main factors that raised the risk</b>"))
     if assessment.top_risk_factors:
         content += [
-            para(f"{i}. {escape(f['label'])} = {escape(_format_value(f['value']))} "
-                 f"(+{f['contribution']:.2f} log-odds)")
+            para(
+                f"{i}. {escape(f['label'])} = {escape(_format_value(f['value']))} "
+                f"(+{f['contribution']:.2f} log-odds)"
+            )
             for i, f in enumerate(assessment.top_risk_factors, 1)
         ]
     else:
@@ -85,6 +92,7 @@ def build_pdf(assessment: Assessment, applicant_name: str, *,
     ]
 
     buffer = BytesIO()
-    SimpleDocTemplate(buffer, pagesize=A4, pageCompression=int(compress),
-                      title="Credit risk assessment report").build(content)
+    SimpleDocTemplate(
+        buffer, pagesize=A4, pageCompression=int(compress), title="Credit risk assessment report"
+    ).build(content)
     return buffer.getvalue()

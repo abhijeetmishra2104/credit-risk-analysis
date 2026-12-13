@@ -17,22 +17,30 @@ from credit_risk.features import build_preprocessor
 
 # The settings of the original one-cell training notebook.
 LEGACY_XGB_PARAMS = {"n_estimators": 300, "max_depth": 5, "learning_rate": 0.05}
-XGB_FIXED_PARAMS = {"tree_method": "hist", "eval_metric": "logloss",
-                    "random_state": SEED, "n_jobs": -1}
+XGB_FIXED_PARAMS = {
+    "tree_method": "hist",
+    "eval_metric": "logloss",
+    "random_state": SEED,
+    "n_jobs": -1,
+}
 
 
 def logistic_pipeline(features: list[str], **lr_params) -> Pipeline:
-    return Pipeline([
-        ("preprocessor", build_preprocessor(features, "onehot_scaled")),
-        ("model", LogisticRegression(max_iter=2000, **lr_params)),
-    ])
+    return Pipeline(
+        [
+            ("preprocessor", build_preprocessor(features, "onehot_scaled")),
+            ("model", LogisticRegression(max_iter=2000, **lr_params)),
+        ]
+    )
 
 
 def xgb_pipeline(features: list[str], **params) -> Pipeline:
-    return Pipeline([
-        ("preprocessor", build_preprocessor(features, "onehot")),
-        ("model", XGBClassifier(**{**XGB_FIXED_PARAMS, **params})),
-    ])
+    return Pipeline(
+        [
+            ("preprocessor", build_preprocessor(features, "onehot")),
+            ("model", XGBClassifier(**{**XGB_FIXED_PARAMS, **params})),
+        ]
+    )
 
 
 def margin(pipeline: Pipeline, X) -> np.ndarray:

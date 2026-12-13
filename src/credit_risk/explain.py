@@ -30,10 +30,12 @@ from credit_risk.woe import WoEBinner
 
 def _woe_reference(binner: WoEBinner) -> np.ndarray:
     """Count-weighted mean WoE of every feature on the data the binner was fitted on."""
-    return np.array([
-        np.average(binner.woe_[f], weights=binner.bin_tables_[f]["count"])
-        for f in binner.feature_names_in_
-    ])
+    return np.array(
+        [
+            np.average(binner.woe_[f], weights=binner.bin_tables_[f]["count"])
+            for f in binner.feature_names_in_
+        ]
+    )
 
 
 def make_explainer(pipeline: Pipeline, background: pd.DataFrame | None = None):
@@ -82,21 +84,25 @@ def shap_by_feature(pipeline: Pipeline, explainer, X: pd.DataFrame) -> pd.DataFr
     return per_column.T.groupby(level=0, sort=False).sum().T[features]
 
 
-def explain_one(pipeline: Pipeline, explainer, row_df: pd.DataFrame,
-                calibrator: PlattCalibrator) -> pd.DataFrame:
+def explain_one(
+    pipeline: Pipeline, explainer, row_df: pd.DataFrame, calibrator: PlattCalibrator
+) -> pd.DataFrame:
     """One row per original feature: feature, value (raw input) and contribution
     (calibrated log-odds), sorted by |contribution|. ``attrs`` carries base_value,
     log_odds and pd, with base_value + sum(contribution) == log_odds."""
     if len(row_df) != 1:
         raise ValueError("explain_one takes exactly one row")
     margin_shap = shap_by_feature(pipeline, explainer, row_df).iloc[0]
-    table = pd.DataFrame({
-        "feature": margin_shap.index,
-        "value": [row_df.iloc[0][f] for f in margin_shap.index],
-        "contribution": calibrator.a * margin_shap.to_numpy(),
-    })
-    table = (table.reindex(table["contribution"].abs().sort_values(ascending=False).index)
-             .reset_index(drop=True))
+    table = pd.DataFrame(
+        {
+            "feature": margin_shap.index,
+            "value": [row_df.iloc[0][f] for f in margin_shap.index],
+            "contribution": calibrator.a * margin_shap.to_numpy(),
+        }
+    )
+    table = table.reindex(
+        table["contribution"].abs().sort_values(ascending=False).index
+    ).reset_index(drop=True)
     expected = float(np.ravel(explainer.expected_value)[0])
     base_value = calibrator.a * expected + calibrator.b
     log_odds = base_value + float(table["contribution"].sum())

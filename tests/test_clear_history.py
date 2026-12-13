@@ -12,8 +12,16 @@ from credit_risk.db import HistoryStore
 from credit_risk.predict import Assessment
 
 SCRIPT = ROOT / "scripts" / "clear_history.py"
-ASSESSMENT = Assessment(pd=0.1, score=650, band="b", severity="success", decision="b",
-                        reasons=(), top_risk_factors=(), model_version="v")
+ASSESSMENT = Assessment(
+    pd=0.1,
+    score=650,
+    band="b",
+    severity="success",
+    decision="b",
+    reasons=(),
+    top_risk_factors=(),
+    model_version="v",
+)
 
 
 def _load_script():
@@ -34,9 +42,11 @@ class Result:
 @pytest.fixture
 def run(capsys):
     """Run the script's main() in-process and capture what it prints."""
+
     def _run(*args):
         code = clear_history.main([str(a) for a in args])
         return Result(code, capsys.readouterr().out)
+
     return _run
 
 
@@ -71,8 +81,9 @@ def test_with_yes_every_row_is_deleted(run, db):
 
 def test_command_line_reads_the_database_path_from_the_environment(db):
     env = {"PATH": "/usr/bin:/bin", "CREDIT_DB_PATH": str(db)}
-    out = subprocess.run([sys.executable, str(SCRIPT), "--yes"], capture_output=True, text=True,
-                         env=env, cwd=ROOT)
+    out = subprocess.run(
+        [sys.executable, str(SCRIPT), "--yes"], capture_output=True, text=True, env=env, cwd=ROOT
+    )
     assert out.returncode == 0, out.stderr
     assert f"{db.resolve()}: deleted 3 rows" in out.stdout
 

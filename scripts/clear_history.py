@@ -24,14 +24,21 @@ TABLES = (TABLE, LEGACY_TABLE)  # LEGACY_TABLE: databases the app has not migrat
 
 
 def count_rows(conn: sqlite3.Connection) -> dict[str, int]:
-    return {t: conn.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0]
-            for t in TABLES if table_exists(conn, t)}
+    return {
+        t: conn.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0]
+        for t in TABLES
+        if table_exists(conn, t)
+    }
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Delete the assessment history.")
-    parser.add_argument("--db", type=Path, default=None,
-                        help="SQLite file (default: CREDIT_DB_PATH or <repo>/credit_history.db)")
+    parser.add_argument(
+        "--db",
+        type=Path,
+        default=None,
+        help="SQLite file (default: CREDIT_DB_PATH or <repo>/credit_history.db)",
+    )
     parser.add_argument("--yes", action="store_true", help="really delete the rows")
     args = parser.parse_args(argv)
     path = (args.db or get_settings().db_path).resolve()
@@ -48,8 +55,10 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         detail = ", ".join(f"{t}: {n}" for t, n in counts.items())
         if not args.yes:
-            print(f"{path}: {total} rows would be deleted ({detail}). "
-                  "Run again with --yes to delete them.")
+            print(
+                f"{path}: {total} rows would be deleted ({detail}). "
+                "Run again with --yes to delete them."
+            )
             return 1 if total else 0
         with conn:
             for table in counts:

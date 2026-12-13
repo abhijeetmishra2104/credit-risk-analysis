@@ -78,8 +78,10 @@ class Band:
 def load_bands(meta_path: str | Path = DEFAULT_META_PATH) -> tuple[Band, ...]:
     """Bands from the model metadata, best first; checks they cover PD (0, 1]."""
     meta = json.loads(Path(meta_path).read_text(encoding="utf-8"))
-    bands = tuple(Band(b["name"], b["severity"], float(b["pd_max"]), float(b["score_min"]))
-                  for b in meta["decision"]["bands"])
+    bands = tuple(
+        Band(b["name"], b["severity"], float(b["pd_max"]), float(b["score_min"]))
+        for b in meta["decision"]["bands"]
+    )
     edges = [b.pd_max for b in bands]
     if not bands or edges != sorted(edges) or edges[-1] != 1.0:
         raise ValueError(f"bands must have increasing pd_max ending at 1.0: {edges}")
@@ -111,8 +113,9 @@ def knockouts(inputs: Inputs, rules: Sequence[Rule] = RULES) -> list[Rule]:
     return [rule for rule in rules if rule.predicate(inputs)]
 
 
-def decide(inputs: Inputs, pd: float, bands: Sequence[Band] | None = None,
-           rules: Sequence[Rule] = RULES) -> Decision:
+def decide(
+    inputs: Inputs, pd: float, bands: Sequence[Band] | None = None, rules: Sequence[Rule] = RULES
+) -> Decision:
     """Final decision: any knock-out declines with its reasons, otherwise the PD's band.
 
     ``bands`` defaults to those in the model metadata.

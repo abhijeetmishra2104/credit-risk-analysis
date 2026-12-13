@@ -117,8 +117,10 @@ def validate_applicant_name(name: Any) -> list[str]:
         errors.append(f"applicant name: must be {NAME_MIN_LENGTH}-{NAME_MAX_LENGTH} characters")
     bad = sorted({c for c in name if not (c.isalpha() or c in NAME_PUNCTUATION)})
     if bad:
-        errors.append("applicant name: only letters, spaces and . ' - are allowed "
-                      f"(found {' '.join(repr(c) for c in bad)})")
+        errors.append(
+            "applicant name: only letters, spaces and . ' - are allowed "
+            f"(found {' '.join(repr(c) for c in bad)})"
+        )
     elif name and not any(c.isalpha() for c in name):
         errors.append("applicant name: must contain a letter")
     return errors

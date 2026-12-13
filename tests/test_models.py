@@ -14,12 +14,14 @@ FEATURES = ["Age", "Income", "Education", "HasCoSigner"]
 def frame():
     rng = np.random.default_rng(42)
     n = 3_000
-    X = pd.DataFrame({
-        "Age": rng.integers(18, 70, n),
-        "Income": rng.integers(15_000, 150_000, n),
-        "Education": rng.choice(["High School", "Bachelor's", "PhD"], n),
-        "HasCoSigner": rng.choice(["Yes", "No"], n),
-    })
+    X = pd.DataFrame(
+        {
+            "Age": rng.integers(18, 70, n),
+            "Income": rng.integers(15_000, 150_000, n),
+            "Education": rng.choice(["High School", "Bachelor's", "PhD"], n),
+            "HasCoSigner": rng.choice(["Yes", "No"], n),
+        }
+    )
     logit_p = -2 - 0.03 * (X["Age"] - 40) + 0.5 * (X["HasCoSigner"] == "No")
     y = (rng.random(n) < 1 / (1 + np.exp(-logit_p))).astype(int)
     return X, y

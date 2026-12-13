@@ -39,8 +39,17 @@ from credit_risk.schema import (
 
 log = logging.getLogger("credit_risk.api")
 
-TEST_METRICS = ("roc_auc", "gini", "ks", "pr_auc", "brier", "ece", "approval_rate",
-                "approved_default_rate", "profit_vs_approve_all")
+TEST_METRICS = (
+    "roc_auc",
+    "gini",
+    "ks",
+    "pr_auc",
+    "brier",
+    "ece",
+    "approval_rate",
+    "approved_default_rate",
+    "profit_vs_approve_all",
+)
 
 
 def _check_name(name: str | None) -> str | None:
@@ -56,11 +65,13 @@ def _field(feature: dict) -> tuple[Any, Any]:
     """(annotation, Field) for one schema feature."""
     description = f"{feature['label']}. {feature.get('help', '')}".strip()
     if "options" in feature:
-        return Literal[tuple(feature["options"])], Field(description=description,
-                                                         examples=[feature["default"]])
+        return Literal[tuple(feature["options"])], Field(
+            description=description, examples=[feature["default"]]
+        )
     kind = int if feature["dtype"] in INT_DTYPES else float
-    return kind, Field(ge=feature["min"], le=feature["max"], description=description,
-                       examples=[feature["default"]])
+    return kind, Field(
+        ge=feature["min"], le=feature["max"], description=description, examples=[feature["default"]]
+    )
 
 
 def applicant_model(schema: dict) -> type[BaseModel]:
@@ -68,8 +79,11 @@ def applicant_model(schema: dict) -> type[BaseModel]:
     fields: dict[str, Any] = {f["name"]: _field(f) for f in schema["features"]}
     fields["applicant_name"] = (
         Annotated[str | None, AfterValidator(_check_name)],
-        Field(default=None, max_length=NAME_MAX_LENGTH,
-              description="Optional; validated, never stored or logged."),
+        Field(
+            default=None,
+            max_length=NAME_MAX_LENGTH,
+            description="Optional; validated, never stored or logged.",
+        ),
     )
     return create_model("Applicant", __config__=ConfigDict(extra="forbid"), **fields)
 
@@ -95,16 +109,20 @@ class AssessmentOut(BaseModel):
 def model_info(model: CreditRiskModel) -> dict[str, Any]:
     meta = model.meta
     test = meta["metrics"]["test"]
-    features = [{k: f[k] for k in ("name", "label", "dtype", "unit", "min", "max", "options")
-                 if k in f} for f in model.schema["features"]]
+    features = [
+        {k: f[k] for k in ("name", "label", "dtype", "unit", "min", "max", "options") if k in f}
+        for f in model.schema["features"]
+    ]
     return {
         "model_version": model.version,
         "trained_at": meta["trained_at"],
         "model_type": meta["model"]["type"],
         "features": features,
         "bands": meta["decision"]["bands"],
-        "decision": {"threshold_pd": meta["decision"]["threshold_pd"],
-                     "assumptions": meta["decision"]["assumptions"]},
+        "decision": {
+            "threshold_pd": meta["decision"]["threshold_pd"],
+            "assumptions": meta["decision"]["assumptions"],
+        },
         "score_scaling": meta["score_scaling"],
         "test_metrics": {k: test[k] for k in TEST_METRICS if k in test},
     }
@@ -131,10 +149,14 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         yield
 
     version = json.loads((artifacts_dir / "model_meta.json").read_text())["model_version"]
-    app = FastAPI(title="Credit Risk Assessment API", version=version, lifespan=lifespan,
-                  description="Decision support only: PD, Risk Score, band and reason codes "
-                              "from a WoE scorecard trained on a public, likely synthetic "
-                              "dataset.")
+    app = FastAPI(
+        title="Credit Risk Assessment API",
+        version=version,
+        lifespan=lifespan,
+        description="Decision support only: PD, Risk Score, band and reason codes "
+        "from a WoE scorecard trained on a public, likely synthetic "
+        "dataset.",
+    )
 
     _configure_logging()
 
@@ -149,10 +171,17 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             status = response.status_code
             return response
         finally:
-            log.info(json.dumps({
-                "event": "request", "method": request.method, "path": request.url.path,
-                "status": status, "latency_ms": round(1000 * (time.perf_counter() - start), 2),
-            }))
+            log.info(
+                json.dumps(
+                    {
+                        "event": "request",
+                        "method": request.method,
+                        "path": request.url.path,
+                        "status": status,
+                        "latency_ms": round(1000 * (time.perf_counter() - start), 2),
+                    }
+                )
+            )
 
     def get_model(request: Request) -> CreditRiskModel:
         return request.app.state.model

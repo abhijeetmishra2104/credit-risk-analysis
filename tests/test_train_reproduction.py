@@ -23,12 +23,14 @@ def retrained(tmp_path_factory):
 
 def test_test_auc_matches_committed_model(retrained, committed):
     assert retrained["metrics"]["test"]["roc_auc"] == pytest.approx(
-        committed["metrics"]["test"]["roc_auc"], abs=0.002)
+        committed["metrics"]["test"]["roc_auc"], abs=0.002
+    )
 
 
 def test_threshold_matches_committed_model(retrained, committed):
     assert retrained["decision"]["threshold_pd"] == pytest.approx(
-        committed["decision"]["threshold_pd"], abs=0.01)
+        committed["decision"]["threshold_pd"], abs=0.01
+    )
 
 
 def test_feature_list_is_identical(retrained, committed):
@@ -38,7 +40,8 @@ def test_feature_list_is_identical(retrained, committed):
 
 def test_score_scale_and_bands_match(retrained, committed):
     assert retrained["score_scaling"] == pytest.approx(committed["score_scaling"])
-    for new, old in zip(retrained["decision"]["bands"], committed["decision"]["bands"],
-                        strict=True):
+    for new, old in zip(
+        retrained["decision"]["bands"], committed["decision"]["bands"], strict=True
+    ):
         assert new["name"] == old["name"]
         assert new["pd_max"] == pytest.approx(old["pd_max"], abs=0.01)

@@ -103,8 +103,12 @@ class CreditRiskModel:
         decision = decide(applicant, pd_, self.scoring.bands)
         top = top_risk_factors(self.scoring.explain(row), n=N_REASONS)
         factors = tuple(
-            {"feature": r.feature, "label": self.labels[r.feature], "value": _native(r.value),
-             "contribution": float(r.contribution)}
+            {
+                "feature": r.feature,
+                "label": self.labels[r.feature],
+                "value": _native(r.value),
+                "contribution": float(r.contribution),
+            }
             for r in top.itertuples()
         )
         return Assessment(

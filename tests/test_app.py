@@ -50,8 +50,11 @@ def test_default_applicant_not_auto_rejected(app):
 
 def test_no_bureau_score_name_in_the_app(app):
     at = assess(app)
-    shown = " ".join([m.label for m in at.metric] + [md.value for md in at.markdown]
-                     + [c.value for c in at.caption])
+    shown = " ".join(
+        [m.label for m in at.metric]
+        + [md.value for md in at.markdown]
+        + [c.value for c in at.caption]
+    )
     assert "CIBIL" not in shown.upper()
 
 
@@ -121,24 +124,78 @@ def test_knockout_reasons_listed(app):
 # of artifacts/model_meta.json (PD 0.0613, 0.1838, 0.3063 and 0.5039 under the
 # WoE scorecard); none breaks a knock-out rule.
 BAND_APPLICANTS = {
-    "success": ("Approve – standard pricing", dict(
-        Age=41, Income=121115, LoanAmount=128168, CreditScore=821, MonthsEmployed=63,
-        NumCreditLines=2, LoanTerm=24, DTIRatio=0.7, Education="PhD",
-        EmploymentType="Full-time", HasMortgage="No", LoanPurpose="Auto", HasCoSigner="No")),
-    "info": ("Approve – risk-based pricing", dict(
-        Age=39, Income=40171, LoanAmount=79073, CreditScore=610, MonthsEmployed=34,
-        NumCreditLines=1, LoanTerm=48, DTIRatio=0.32, Education="High School",
-        EmploymentType="Unemployed", HasMortgage="No", LoanPurpose="Home", HasCoSigner="No")),
-    "warning": ("Refer to manual review", dict(
-        Age=20, Income=31560, LoanAmount=87526, CreditScore=642, MonthsEmployed=42,
-        NumCreditLines=4, LoanTerm=60, DTIRatio=0.45, Education="Bachelor's",
-        EmploymentType="Self-employed", HasMortgage="No", LoanPurpose="Business",
-        HasCoSigner="Yes")),
-    "error": ("Decline", dict(
-        Age=26, Income=22443, LoanAmount=106106, CreditScore=302, MonthsEmployed=12,
-        NumCreditLines=1, LoanTerm=24, DTIRatio=0.87, Education="Master's",
-        EmploymentType="Part-time", HasMortgage="No", LoanPurpose="Education",
-        HasCoSigner="No")),
+    "success": (
+        "Approve – standard pricing",
+        dict(
+            Age=41,
+            Income=121115,
+            LoanAmount=128168,
+            CreditScore=821,
+            MonthsEmployed=63,
+            NumCreditLines=2,
+            LoanTerm=24,
+            DTIRatio=0.7,
+            Education="PhD",
+            EmploymentType="Full-time",
+            HasMortgage="No",
+            LoanPurpose="Auto",
+            HasCoSigner="No",
+        ),
+    ),
+    "info": (
+        "Approve – risk-based pricing",
+        dict(
+            Age=39,
+            Income=40171,
+            LoanAmount=79073,
+            CreditScore=610,
+            MonthsEmployed=34,
+            NumCreditLines=1,
+            LoanTerm=48,
+            DTIRatio=0.32,
+            Education="High School",
+            EmploymentType="Unemployed",
+            HasMortgage="No",
+            LoanPurpose="Home",
+            HasCoSigner="No",
+        ),
+    ),
+    "warning": (
+        "Refer to manual review",
+        dict(
+            Age=20,
+            Income=31560,
+            LoanAmount=87526,
+            CreditScore=642,
+            MonthsEmployed=42,
+            NumCreditLines=4,
+            LoanTerm=60,
+            DTIRatio=0.45,
+            Education="Bachelor's",
+            EmploymentType="Self-employed",
+            HasMortgage="No",
+            LoanPurpose="Business",
+            HasCoSigner="Yes",
+        ),
+    ),
+    "error": (
+        "Decline",
+        dict(
+            Age=26,
+            Income=22443,
+            LoanAmount=106106,
+            CreditScore=302,
+            MonthsEmployed=12,
+            NumCreditLines=1,
+            LoanTerm=24,
+            DTIRatio=0.87,
+            Education="Master's",
+            EmploymentType="Part-time",
+            HasMortgage="No",
+            LoanPurpose="Education",
+            HasCoSigner="No",
+        ),
+    ),
 }
 
 

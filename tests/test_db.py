@@ -9,9 +9,14 @@ from credit_risk.db import COLUMNS, DISPLAY_COLUMNS, HistoryStore, migrate, tabl
 from credit_risk.predict import Assessment
 
 ASSESSMENT = Assessment(
-    pd=0.2, score=540, band="Approve – risk-based pricing", severity="info",
-    decision="Decline – policy knock-out", reasons=("Loan amount is more than 5x annual income",),
-    top_risk_factors=(), model_version="20261213-abc1234",
+    pd=0.2,
+    score=540,
+    band="Approve – risk-based pricing",
+    severity="info",
+    decision="Decline – policy knock-out",
+    reasons=("Loan amount is more than 5x annual income",),
+    top_risk_factors=(),
+    model_version="20261213-abc1234",
 )
 INPUTS = {"Age": 30, "Income": 20_000, "Education": "PhD"}
 
@@ -42,7 +47,12 @@ def test_row_keeps_the_audit_fields(store):
     assert json.loads(row["inputs_json"]) == INPUTS
     assert json.loads(row["reasons_json"]) == list(ASSESSMENT.reasons)
     assert (row["pd"], row["score"], row["band"], row["decision"], row["model_version"]) == (
-        0.2, 540, ASSESSMENT.band, ASSESSMENT.decision, "20261213-abc1234")
+        0.2,
+        540,
+        ASSESSMENT.band,
+        ASSESSMENT.decision,
+        "20261213-abc1234",
+    )
     assert row["created_at"].endswith("+00:00")
 
 
@@ -72,9 +82,10 @@ def make_first_version_db(path):
         conn.execute("""CREATE TABLE history (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT,
                         probability REAL, cibil INTEGER, decision TEXT,
                         timestamp DATETIME DEFAULT CURRENT_TIMESTAMP)""")
-        conn.executemany("INSERT INTO history (name, probability, cibil, decision) VALUES "
-                         "(?, ?, ?, ?)", [("Old One", 0.1, 840, "Approve"),
-                                          ("Old Two", 0.6, 540, "Reject")])
+        conn.executemany(
+            "INSERT INTO history (name, probability, cibil, decision) VALUES (?, ?, ?, ?)",
+            [("Old One", 0.1, 840, "Approve"), ("Old Two", 0.6, 540, "Reject")],
+        )
 
 
 def test_migrating_an_old_history_table_keeps_its_rows(tmp_path):
@@ -99,13 +110,19 @@ def test_rows_of_the_assessments_table_are_moved(tmp_path):
                         name TEXT, probability_of_default REAL, risk_score INTEGER,
                         decision TEXT, model_version TEXT,
                         timestamp DATETIME DEFAULT CURRENT_TIMESTAMP)""")
-        conn.execute("INSERT INTO assessments (name, probability_of_default, risk_score, "
-                     "decision, model_version) VALUES ('Kept Row', 0.3, 470, 'Refer', 'v1')")
+        conn.execute(
+            "INSERT INTO assessments (name, probability_of_default, risk_score, "
+            "decision, model_version) VALUES ('Kept Row', 0.3, 470, 'Refer', 'v1')"
+        )
     store = HistoryStore(path)
     assert store.migrations == ["created history", "moved 1 rows from assessments"]
     row = store.all().iloc[0]
     assert (row["applicant_name"], row["pd"], row["score"], row["model_version"]) == (
-        "Kept Row", 0.3, 470, "v1")
+        "Kept Row",
+        0.3,
+        470,
+        "v1",
+    )
     with sqlite3.connect(path) as conn:
         assert not table_exists(conn, "assessments")
     store.close()

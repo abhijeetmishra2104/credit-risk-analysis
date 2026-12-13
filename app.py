@@ -2,10 +2,10 @@ import json
 import uuid
 from pathlib import Path
 
-import streamlit as st
+import matplotlib.pyplot as plt
 import numpy as np
 import shap
-import matplotlib.pyplot as plt
+import streamlit as st
 
 from credit_risk.config import get_settings
 from credit_risk.db import HistoryStore
@@ -22,6 +22,7 @@ DB_PATH = SETTINGS.db_path
 
 # ---------------- CONFIG ----------------
 st.set_page_config(page_title="Industrial Credit Risk System", layout="wide")
+
 
 # ---------------- LOAD MODEL ----------------
 # Streamlit reruns this script on every widget change, so loading is cached.
@@ -44,8 +45,9 @@ def load_assessment_model(artifacts_dir: str, model_version: str) -> CreditRiskM
     return model
 
 
-model = load_assessment_model(str(ARTIFACTS_DIR),
-                              load_metadata(str(ARTIFACTS_DIR))["model_version"])
+model = load_assessment_model(
+    str(ARTIFACTS_DIR), load_metadata(str(ARTIFACTS_DIR))["model_version"]
+)
 schema = model.schema
 
 
@@ -75,8 +77,10 @@ def format_value(value):
 
 def reason_text(factor):
     """One reason code in plain language, e.g. 'Age (years) = 22 raised the risk'."""
-    return (f"{factor['label']} = {format_value(factor['value'])} "
-            f"raised the estimated risk (+{factor['contribution']:.2f} log-odds)")
+    return (
+        f"{factor['label']} = {format_value(factor['value'])} "
+        f"raised the estimated risk (+{factor['contribution']:.2f} log-odds)"
+    )
 
 
 def waterfall_figure(explanation):
@@ -176,9 +180,12 @@ if assess_clicked:
 
     c1, c2, c3 = st.columns(3)
     c1.metric("Probability of default", f"{prob:.1%}")
-    c2.metric("Risk Score", risk_score,
-              help=f"300–900. Every {SCORE_PDO} points doubles the odds of repayment; "
-                   "600 is the portfolio's average odds.")
+    c2.metric(
+        "Risk Score",
+        risk_score,
+        help=f"300–900. Every {SCORE_PDO} points doubles the odds of repayment; "
+        "600 is the portfolio's average odds.",
+    )
     # Box colour follows severity: success / info / warning / error
     getattr(c3, assessment.severity)(assessment.decision)
     if assessment.reasons:
@@ -203,8 +210,10 @@ if assess_clicked:
     else:
         st.markdown(
             "**Main factors that raised the risk** (reason codes):\n"
-            + "\n".join(f"{i}. {reason_text(factor)}"
-                        for i, factor in enumerate(assessment.top_risk_factors, 1))
+            + "\n".join(
+                f"{i}. {reason_text(factor)}"
+                for i, factor in enumerate(assessment.top_risk_factors, 1)
+            )
         )
 
     st.markdown("---")

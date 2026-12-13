@@ -39,18 +39,23 @@ def test_assess_defaults_matches_the_shared_prediction_path(client, model, appli
     expected = model.assess(applicant)
     assert body["pd"] == pytest.approx(expected.pd, abs=1e-12)
     assert (body["score"], body["band"], body["decision"]) == (
-        expected.score, expected.band, expected.decision)
+        expected.score,
+        expected.band,
+        expected.decision,
+    )
     assert body["model_version"] == model.version
     assert body["reasons"] == []
 
 
 def test_assess_knockout_returns_reasons_and_risk_factors(client, applicant):
-    body = client.post("/v1/assess", json={**applicant, "Income": 20_000,
-                                           "LoanAmount": 150_000}).json()
+    body = client.post(
+        "/v1/assess", json={**applicant, "Income": 20_000, "LoanAmount": 150_000}
+    ).json()
     assert body["severity"] == "error"
     assert body["reasons"] == ["Loan amount is more than 5x annual income"]
     assert body["top_risk_factors"] and {"feature", "label", "value", "contribution"} <= set(
-        body["top_risk_factors"][0])
+        body["top_risk_factors"][0]
+    )
 
 
 def test_out_of_range_value_names_the_field(client, applicant):
@@ -79,8 +84,10 @@ def test_missing_field_is_rejected(client, applicant):
 
 
 def test_applicant_name_is_optional_and_validated(client, applicant):
-    assert client.post("/v1/assess", json={**applicant, "applicant_name": "Ada Lovelace"}
-                       ).status_code == 200
+    assert (
+        client.post("/v1/assess", json={**applicant, "applicant_name": "Ada Lovelace"}).status_code
+        == 200
+    )
     response = client.post("/v1/assess", json={**applicant, "applicant_name": "<b>x"})
     assert response.status_code == 422
     assert error_fields(response) == {("applicant_name",)}
@@ -131,7 +138,9 @@ def test_requests_are_logged_without_bodies(client, applicant, caplog):
     client.post("/v1/assess?ssn=999-12-3456", json={**secret, "Age": 5})
     logs = request_logs(caplog)
     assert [(e["method"], e["path"], e["status"]) for e in logs] == [
-        ("POST", "/v1/assess", 200), ("POST", "/v1/assess", 422)]
+        ("POST", "/v1/assess", 200),
+        ("POST", "/v1/assess", 422),
+    ]
     assert all(set(e) == {"event", "method", "path", "status", "latency_ms"} for e in logs)
     assert all(e["latency_ms"] >= 0 for e in logs)
     for leaked in ("Zebedee", "Quixote", "123457", "999-12-3456"):
