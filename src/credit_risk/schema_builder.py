@@ -6,8 +6,9 @@ builds its form from it, so the UI cannot drift from the data the model was
 trained on.
 
 Usage:
-    python -m credit_risk.schema_builder [--data Loan_default.csv] [--out artifacts/feature_schema.json]
-                                           [--exclude COL ...] [--meta artifacts/model_meta.json]
+    python -m credit_risk.schema_builder [--data Loan_default.csv]
+        [--out artifacts/feature_schema.json] [--exclude COL ...]
+        [--meta artifacts/model_meta.json]
 
 Columns the model does not use are left out of the schema, so the app does not
 ask for them. They come from --exclude when given, otherwise from the

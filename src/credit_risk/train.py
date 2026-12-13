@@ -390,7 +390,7 @@ def train(
             "estimator": "LogisticRegression",
             "pipeline": "Pipeline(preprocessor=WoEBinner, model=LogisticRegression)",
             "params": {"woe": woe_step.get_params(), "logistic": cfg["model"]["logistic"]},
-            "coefficients": dict(zip(features, map(float, lr_step.coef_[0]))),
+            "coefficients": dict(zip(features, map(float, lr_step.coef_[0]), strict=True)),
             "intercept": float(lr_step.intercept_[0]),
             "cv_auc_mean": cv_mean,
             "cv_auc_std": cv_std,

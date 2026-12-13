@@ -1,5 +1,7 @@
 """Loan profit, the profit curve and the cost-based threshold."""
 
+from itertools import pairwise
+
 import numpy as np
 import pandas as pd
 import pytest
@@ -82,7 +84,7 @@ def test_higher_lgd_never_raises_threshold(synthetic):
         optimal_threshold(y, pd_, loans, **{**ASSUME, "lgd": lgd})[0]
         for lgd in (0.2, 0.3, 0.45, 0.6, 0.8)
     ]
-    assert all(a >= b for a, b in zip(ts, ts[1:])), ts
+    assert all(a >= b for a, b in pairwise(ts)), ts
 
 
 def test_breakeven_pd_closed_form():

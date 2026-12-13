@@ -1,5 +1,7 @@
 """Calibration, score scaling and risk bands."""
 
+from itertools import pairwise
+
 import numpy as np
 import pytest
 from scipy.special import expit
@@ -106,7 +108,7 @@ def test_choose_pdo_takes_largest_that_fits():
     pds = np.random.default_rng(0).uniform(0.02, 0.45, 10_000)
     pdo, table = choose_pdo(pds, anchor_odds=7.6)
     assert pdo in table.loc[table["fits"], "pdo"].tolist()
-    assert all(not fits for p, fits in zip(table["pdo"], table["fits"]) if p > pdo)
+    assert all(not fits for p, fits in zip(table["pdo"], table["fits"], strict=True) if p > pdo)
 
 
 def test_choose_pdo_rejects_impossible_range():
@@ -128,9 +130,13 @@ def test_bands_are_tied_to_threshold():
 def test_bands_cover_unit_interval_without_gaps_or_overlaps():
     edges = [0.0] + [b["pd_max"] for b in BANDS]
     assert edges[-1] == 1.0
-    assert all(lo < hi for lo, hi in zip(edges, edges[1:]))
+    assert all(lo < hi for lo, hi in pairwise(edges))
     for pd in np.linspace(0, 1, 1001):
-        hits = [b for lo, b in zip(edges, BANDS) if lo < pd <= b["pd_max"] or (pd == 0 and lo == 0)]
+        hits = [
+            b
+            for lo, b in zip(edges[:-1], BANDS, strict=True)
+            if lo < pd <= b["pd_max"] or (pd == 0 and lo == 0)
+        ]
         assert len(hits) == 1
         assert assign_band(pd, BANDS) is hits[0]
 
