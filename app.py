@@ -10,7 +10,7 @@ import streamlit as st
 from credit_risk.config import get_settings
 from credit_risk.db import HistoryStore
 from credit_risk.predict import CreditRiskModel, ValidationError
-from credit_risk.report import build_pdf, safe_filename
+from credit_risk.report import build_pdf, format_value, safe_filename
 from credit_risk.schema import NAME_MAX_LENGTH, features_in_section, validate_applicant_name
 
 # ---------------- PATHS ----------------
@@ -65,14 +65,6 @@ if "session_id" not in st.session_state:
 
 SCORE_PDO = f"{model.scoring.scale.pdo:g}"
 LABELS = model.labels
-
-
-def format_value(value):
-    if isinstance(value, float):
-        return f"{value:,.2f}"
-    if isinstance(value, int):
-        return f"{value:,}"
-    return str(value)
 
 
 def reason_text(factor):

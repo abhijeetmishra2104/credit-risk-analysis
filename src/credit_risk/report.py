@@ -34,7 +34,8 @@ def safe_filename(applicant_name: str) -> str:
     return f"{stem or 'applicant'}_credit_report.pdf"
 
 
-def _format_value(value) -> str:
+def format_value(value) -> str:
+    """A feature value for people: thousands separators, two decimals for floats."""
     if isinstance(value, float):
         return f"{value:,.2f}"
     if isinstance(value, int):
@@ -76,7 +77,7 @@ def build_pdf(
     if assessment.top_risk_factors:
         content += [
             para(
-                f"{i}. {escape(f['label'])} = {escape(_format_value(f['value']))} "
+                f"{i}. {escape(f['label'])} = {escape(format_value(f['value']))} "
                 f"(+{f['contribution']:.2f} log-odds)"
             )
             for i, f in enumerate(assessment.top_risk_factors, 1)
