@@ -36,12 +36,19 @@ def build_preprocessor(features: list[str], kind: str, **params):
     if kind == "woe":
         return WoEBinner(**params)
     if kind not in PREPROCESSOR_KINDS:
-        raise ValueError(f"unknown preprocessor kind {kind!r}; expected one of {PREPROCESSOR_KINDS}")
+        raise ValueError(
+            f"unknown preprocessor kind {kind!r}; expected one of {PREPROCESSOR_KINDS}"
+        )
     if params:
         raise TypeError(f"preprocessor {kind!r} takes no parameters, got {sorted(params)}")
     numeric, categorical = split_features(features)
-    return ColumnTransformer([
-        ("num", StandardScaler() if kind == "onehot_scaled" else "passthrough", numeric),
-        ("cat", OneHotEncoder(drop="if_binary", handle_unknown="ignore",
-                              sparse_output=False), categorical),
-    ])
+    return ColumnTransformer(
+        [
+            ("num", StandardScaler() if kind == "onehot_scaled" else "passthrough", numeric),
+            (
+                "cat",
+                OneHotEncoder(drop="if_binary", handle_unknown="ignore", sparse_output=False),
+                categorical,
+            ),
+        ]
+    )

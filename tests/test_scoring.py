@@ -18,6 +18,7 @@ def miscalibrated():
 
 # --- Platt calibration ---------------------------------------------------------
 
+
 def test_platt_identity_is_sigmoid_of_margin():
     margin = np.linspace(-6, 6, 25)
     np.testing.assert_allclose(PlattCalibrator(a=1.0, b=0.0).predict(margin), expit(margin))
@@ -52,15 +53,21 @@ def test_cross_fit_returns_out_of_fold_probabilities(miscalibrated, method):
 
 def test_cross_fit_platt_beats_uncalibrated(miscalibrated):
     margin, y = miscalibrated
-    brier = {m: np.mean((cross_fit_predict(margin, y, m) - y) ** 2)
-             for m in ("uncalibrated", "platt")}
+    brier = {
+        m: np.mean((cross_fit_predict(margin, y, m) - y) ** 2) for m in ("uncalibrated", "platt")
+    }
     assert brier["platt"] < brier["uncalibrated"]
 
 
 # --- Score scaling ---------------------------------------------------------------
 
 from credit_risk.scoring import (  # noqa: E402
-    ScoreScale, assign_band, choose_pdo, make_bands, pd_to_score, score_to_pd,
+    ScoreScale,
+    assign_band,
+    choose_pdo,
+    make_bands,
+    pd_to_score,
+    score_to_pd,
 )
 
 SCALE = ScoreScale(anchor_score=600, anchor_odds=7.6, pdo=40, min=300, max=900)
@@ -138,8 +145,7 @@ def test_band_edges_belong_to_the_better_band():
 def test_score_cutoffs_match_pd_edges():
     for band in BANDS[:-1]:
         assert band["score_min"] == pytest.approx(pd_to_score(band["pd_max"], SCALE))
-    assert [b["score_min"] for b in BANDS] == sorted((b["score_min"] for b in BANDS),
-                                                    reverse=True)
+    assert [b["score_min"] for b in BANDS] == sorted((b["score_min"] for b in BANDS), reverse=True)
 
 
 def test_threshold_too_high_for_bands_fails():

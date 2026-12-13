@@ -43,7 +43,8 @@ def test_explanation_matches_the_pd(model, applicant):
     expl = model.explain(applicant)
     pd_ = model.predict_pd(applicant)[0]
     assert expl.attrs["base_value"] + expl["contribution"].sum() == pytest.approx(
-        logit(pd_), abs=1e-6)
+        logit(pd_), abs=1e-6
+    )
     assert set(expl["feature"]) == set(model.features)
 
 

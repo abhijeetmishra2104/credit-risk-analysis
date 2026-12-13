@@ -27,17 +27,31 @@ DIVERGING = LinearSegmentedColormap.from_list("div_blue_red", ["#257de0", "#f0f0
 
 
 def apply_style() -> None:
-    mpl.rcParams.update({
-        "figure.dpi": 110, "savefig.dpi": 150, "savefig.bbox": "tight",
-        "font.size": 9, "axes.titlesize": 10, "axes.labelsize": 9,
-        "axes.edgecolor": GRID, "axes.labelcolor": TEXT_SECONDARY,
-        "axes.spines.top": False, "axes.spines.right": False,
-        "axes.grid": True, "grid.color": GRID, "grid.linewidth": 0.6,
-        "axes.axisbelow": True, "axes.prop_cycle": mpl.cycler(color=SERIES),
-        "xtick.color": TEXT_SECONDARY, "ytick.color": TEXT_SECONDARY,
-        "lines.linewidth": 2, "lines.markersize": 5,
-        "legend.frameon": False, "text.color": TEXT,
-    })
+    mpl.rcParams.update(
+        {
+            "figure.dpi": 110,
+            "savefig.dpi": 150,
+            "savefig.bbox": "tight",
+            "font.size": 9,
+            "axes.titlesize": 10,
+            "axes.labelsize": 9,
+            "axes.edgecolor": GRID,
+            "axes.labelcolor": TEXT_SECONDARY,
+            "axes.spines.top": False,
+            "axes.spines.right": False,
+            "axes.grid": True,
+            "grid.color": GRID,
+            "grid.linewidth": 0.6,
+            "axes.axisbelow": True,
+            "axes.prop_cycle": mpl.cycler(color=SERIES),
+            "xtick.color": TEXT_SECONDARY,
+            "ytick.color": TEXT_SECONDARY,
+            "lines.linewidth": 2,
+            "lines.markersize": 5,
+            "legend.frameon": False,
+            "text.color": TEXT,
+        }
+    )
 
 
 def save(fig: plt.Figure, name: str) -> Path:

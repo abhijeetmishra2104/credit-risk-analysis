@@ -109,8 +109,16 @@ def test_gains_table_orders_risk_highest_first(calibrated):
 def test_score_metrics_keys_and_ranges(calibrated):
     y, p = calibrated
     m = score_metrics(y, p)
-    assert set(m) == {"roc_auc", "gini", "ks", "pr_auc", "pr_auc_baseline", "brier",
-                      "log_loss", "ece"}
+    assert set(m) == {
+        "roc_auc",
+        "gini",
+        "ks",
+        "pr_auc",
+        "pr_auc_baseline",
+        "brier",
+        "log_loss",
+        "ece",
+    }
     assert 0.5 < m["roc_auc"] < 1 and m["pr_auc"] > m["pr_auc_baseline"]
 
 

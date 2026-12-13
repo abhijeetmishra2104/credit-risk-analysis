@@ -59,10 +59,21 @@ def test_pd_matches_pipeline_and_calibrator_by_hand(model, applicant):
 
 
 # Declined applicant from the app tests: several inputs raise the risk.
-RISKY = dict(Age=26, Income=22443, LoanAmount=106106, CreditScore=302, MonthsEmployed=12,
-             NumCreditLines=1, LoanTerm=24, DTIRatio=0.87, Education="Master's",
-             EmploymentType="Part-time", HasMortgage="No", LoanPurpose="Education",
-             HasCoSigner="No")
+RISKY = dict(
+    Age=26,
+    Income=22443,
+    LoanAmount=106106,
+    CreditScore=302,
+    MonthsEmployed=12,
+    NumCreditLines=1,
+    LoanTerm=24,
+    DTIRatio=0.87,
+    Education="Master's",
+    EmploymentType="Part-time",
+    HasMortgage="No",
+    LoanPurpose="Education",
+    HasCoSigner="No",
+)
 
 
 def test_top_risk_factors_are_sorted_and_positive(model):

@@ -51,9 +51,19 @@ def test_audit_flags_ratio_below_four_fifths():
     assert bool(flags["all_same"]) is False
 
 
-@pytest.mark.parametrize(("age", "band"), [(18, "<25"), (24, "<25"), (25, "25-39"),
-                                           (39, "25-39"), (40, "40-61"), (61, "40-61"),
-                                           (62, "62+"), (69, "62+")])
+@pytest.mark.parametrize(
+    ("age", "band"),
+    [
+        (18, "<25"),
+        (24, "<25"),
+        (25, "25-39"),
+        (39, "25-39"),
+        (40, "40-61"),
+        (61, "40-61"),
+        (62, "62+"),
+        (69, "62+"),
+    ],
+)
 def test_age_bands(age, band):
     assert str(age_band(np.array([age]))[0]) == band
 

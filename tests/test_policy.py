@@ -1,8 +1,8 @@
 """Lending policy: data-checked knock-out rules and score bands."""
 
-import pytest
-
 import json
+
+import pytest
 
 from credit_risk.policy import (
     KNOCKOUT_LABEL,
@@ -28,6 +28,7 @@ def applicant():
 
 
 # --- Rule set ---------------------------------------------------------------------
+
 
 def test_only_data_supported_rules_are_kept():
     assert [r.id for r in RULES] == ["MAX_LOAN_TO_INCOME"]
@@ -98,6 +99,7 @@ def test_rule_is_supported_by_training_data(training_df, rule):
 
 # --- Risk bands (from the model metadata) ------------------------------------------
 
+
 @pytest.fixture(scope="module")
 def bands():
     return load_bands()
@@ -124,8 +126,16 @@ TOY = (
 
 @pytest.mark.parametrize(
     ("pd", "severity"),
-    [(0.0, "success"), (0.1, "success"), (0.1000001, "info"), (0.2, "info"),
-     (0.25, "warning"), (0.3, "warning"), (0.31, "error"), (1.0, "error")],
+    [
+        (0.0, "success"),
+        (0.1, "success"),
+        (0.1000001, "info"),
+        (0.2, "info"),
+        (0.25, "warning"),
+        (0.3, "warning"),
+        (0.31, "error"),
+        (1.0, "error"),
+    ],
 )
 def test_pd_band_boundaries(pd, severity):
     decision = band_from_pd(pd, TOY)
@@ -135,8 +145,15 @@ def test_pd_band_boundaries(pd, severity):
 
 @pytest.mark.parametrize(
     ("score", "severity"),
-    [(900, "success"), (650, "success"), (649.9, "info"), (560, "info"),
-     (500, "warning"), (499.9, "error"), (300, "error")],
+    [
+        (900, "success"),
+        (650, "success"),
+        (649.9, "info"),
+        (560, "info"),
+        (500, "warning"),
+        (499.9, "error"),
+        (300, "error"),
+    ],
 )
 def test_score_band_boundaries(score, severity):
     assert band_from_score(score, TOY).severity == severity
@@ -157,10 +174,14 @@ def test_pd_and_score_bands_agree_on_the_model_scale(bands):
 
 
 def test_load_bands_rejects_gaps(tmp_path):
-    meta = {"decision": {"bands": [
-        {"name": "a", "severity": "success", "pd_max": 0.2, "score_min": 600},
-        {"name": "b", "severity": "error", "pd_max": 0.9, "score_min": 300},
-    ]}}
+    meta = {
+        "decision": {
+            "bands": [
+                {"name": "a", "severity": "success", "pd_max": 0.2, "score_min": 600},
+                {"name": "b", "severity": "error", "pd_max": 0.9, "score_min": 300},
+            ]
+        }
+    }
     path = tmp_path / "meta.json"
     path.write_text(json.dumps(meta))
     with pytest.raises(ValueError, match="ending at 1.0"):
@@ -168,6 +189,7 @@ def test_load_bands_rejects_gaps(tmp_path):
 
 
 # --- decide -----------------------------------------------------------------------
+
 
 @pytest.mark.parametrize("pd", [0.05, 0.15, 0.25, 0.6])
 def test_decide_without_knockouts_returns_pd_band(applicant, pd):

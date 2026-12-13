@@ -15,12 +15,14 @@ FEATURES = ["Age", "Income", "Education", "HasCoSigner"]
 def frame():
     rng = np.random.default_rng(0)
     n = 500
-    return pd.DataFrame({
-        "Age": rng.integers(18, 70, n),
-        "Income": rng.integers(15_000, 150_000, n),
-        "Education": rng.choice(["High School", "Bachelor's", "PhD"], n),
-        "HasCoSigner": rng.choice(["Yes", "No"], n),
-    })
+    return pd.DataFrame(
+        {
+            "Age": rng.integers(18, 70, n),
+            "Income": rng.integers(15_000, 150_000, n),
+            "Education": rng.choice(["High School", "Bachelor's", "PhD"], n),
+            "HasCoSigner": rng.choice(["Yes", "No"], n),
+        }
+    )
 
 
 def test_split_features_keeps_order():

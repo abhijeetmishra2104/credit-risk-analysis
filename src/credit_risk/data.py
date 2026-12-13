@@ -22,12 +22,24 @@ SEED = 42
 SPLIT_FRACTIONS = {"train": 0.6, "valid": 0.2, "test": 0.2}
 
 NUMERIC = [
-    "Age", "Income", "LoanAmount", "CreditScore", "MonthsEmployed",
-    "NumCreditLines", "InterestRate", "LoanTerm", "DTIRatio",
+    "Age",
+    "Income",
+    "LoanAmount",
+    "CreditScore",
+    "MonthsEmployed",
+    "NumCreditLines",
+    "InterestRate",
+    "LoanTerm",
+    "DTIRatio",
 ]
 CATEGORICAL = [
-    "Education", "EmploymentType", "MaritalStatus", "HasMortgage",
-    "HasDependents", "LoanPurpose", "HasCoSigner",
+    "Education",
+    "EmploymentType",
+    "MaritalStatus",
+    "HasMortgage",
+    "HasDependents",
+    "LoanPurpose",
+    "HasCoSigner",
 ]
 COLUMNS = [ID_COLUMN, *NUMERIC, *CATEGORICAL, TARGET]
 
@@ -58,8 +70,9 @@ def load_data(path: str | Path = DATA_PATH) -> pd.DataFrame:
     return df
 
 
-def split_data(df: pd.DataFrame, seed: int = SEED,
-               fractions: dict[str, float] = SPLIT_FRACTIONS) -> Splits:
+def split_data(
+    df: pd.DataFrame, seed: int = SEED, fractions: dict[str, float] = SPLIT_FRACTIONS
+) -> Splits:
     """Stratified train/valid/test split on the target (60/20/20 by default)."""
     if abs(sum(fractions[k] for k in ("train", "valid", "test")) - 1) > 1e-9:
         raise ValueError(f"split fractions must sum to 1: {fractions}")

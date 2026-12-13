@@ -33,7 +33,7 @@ from __future__ import annotations
 
 import argparse
 import json
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 import pandas as pd
@@ -55,70 +55,101 @@ SECTIONS = ("personal", "loan", "credit")
 # label, unit, section, help. Units are metadata; labels are what the form shows.
 FEATURE_INFO: dict[str, dict[str, str | None]] = {
     "Age": {
-        "label": "Age (years)", "unit": "years", "section": "personal",
+        "label": "Age (years)",
+        "unit": "years",
+        "section": "personal",
         "help": "Applicant's age in whole years.",
     },
     "Education": {
-        "label": "Education", "unit": None, "section": "personal",
+        "label": "Education",
+        "unit": None,
+        "section": "personal",
         "help": "Highest completed level of education.",
     },
     "MaritalStatus": {
-        "label": "Marital status", "unit": None, "section": "personal",
+        "label": "Marital status",
+        "unit": None,
+        "section": "personal",
         "help": "Applicant's marital status.",
     },
     "HasDependents": {
-        "label": "Has dependents", "unit": None, "section": "personal",
+        "label": "Has dependents",
+        "unit": None,
+        "section": "personal",
         "help": "Whether anyone depends on the applicant financially.",
     },
     "LoanAmount": {
-        "label": f"Loan amount ({MONEY})", "unit": "currency units", "section": "loan",
+        "label": f"Loan amount ({MONEY})",
+        "unit": "currency units",
+        "section": "loan",
         "help": "Amount requested, in the same plain currency units as the training data "
-                "(not thousands or lakhs).",
+        "(not thousands or lakhs).",
     },
     "LoanTerm": {
-        "label": "Loan term (months)", "unit": "months", "section": "loan",
+        "label": "Loan term (months)",
+        "unit": "months",
+        "section": "loan",
         "help": "Repayment period in months.",
     },
     "InterestRate": {
-        "label": "Interest rate (% per year)", "unit": "% per year", "section": "loan",
+        "label": "Interest rate (% per year)",
+        "unit": "% per year",
+        "section": "loan",
         "help": "Annual interest rate as a percentage, e.g. 12.5 for 12.5%.",
     },
     "LoanPurpose": {
-        "label": "Loan purpose", "unit": None, "section": "loan",
+        "label": "Loan purpose",
+        "unit": None,
+        "section": "loan",
         "help": "What the loan is for.",
     },
     "HasCoSigner": {
-        "label": "Has a co-signer", "unit": None, "section": "loan",
+        "label": "Has a co-signer",
+        "unit": None,
+        "section": "loan",
         "help": "Whether another person co-signs the loan.",
     },
     "Income": {
-        "label": f"Annual income ({MONEY})", "unit": "currency units per year", "section": "credit",
+        "label": f"Annual income ({MONEY})",
+        "unit": "currency units per year",
+        "section": "credit",
         "help": "Gross yearly income, in the same plain currency units as the training data "
-                "(not thousands or lakhs).",
+        "(not thousands or lakhs).",
     },
     "CreditScore": {
-        "label": "Credit score", "unit": "points", "section": "credit",
+        "label": "Credit score",
+        "unit": "points",
+        "section": "credit",
         "help": "Bureau-style credit score; higher is better.",
     },
     "MonthsEmployed": {
-        "label": "Months employed", "unit": "months", "section": "credit",
+        "label": "Months employed",
+        "unit": "months",
+        "section": "credit",
         "help": "Months in current employment.",
     },
     "NumCreditLines": {
-        "label": "Number of credit lines", "unit": "count", "section": "credit",
+        "label": "Number of credit lines",
+        "unit": "count",
+        "section": "credit",
         "help": "Open credit lines (cards, loans) in the applicant's name.",
     },
     "DTIRatio": {
-        "label": "Debt-to-income ratio (fraction, 0.35 = 35%)", "unit": "fraction (0.35 = 35%)",
+        "label": "Debt-to-income ratio (fraction, 0.35 = 35%)",
+        "unit": "fraction (0.35 = 35%)",
         "section": "credit",
         "help": "Monthly debt payments divided by monthly income, as a fraction between 0 and 1.",
     },
     "EmploymentType": {
-        "label": "Employment type", "unit": None, "section": "credit",
+        "label": "Employment type",
+        "unit": None,
+        "section": "credit",
         "help": "Applicant's current employment type.",
     },
     "HasMortgage": {
-        "label": "Has a mortgage", "unit": None, "section": "credit",
+        "label": "Has a mortgage",
+        "unit": None,
+        "section": "credit",
         "help": "Whether the applicant already has a mortgage.",
     },
 }
@@ -138,7 +169,7 @@ def numeric_spec(col: pd.Series) -> dict:
         step, decimals = 1, 0
     else:
         decimals = decimals_needed(col)
-        step = round(10.0 ** -decimals, decimals)
+        step = round(10.0**-decimals, decimals)
 
     def cast(x):
         return int(x) if is_int else round(float(x), decimals)
@@ -185,9 +216,15 @@ def build_schema(df: pd.DataFrame, source: Path, exclude: list[str] | tuple = ()
         info = FEATURE_INFO[name]
         col = df[name]
         spec = categorical_spec(col) if col.dtype == object else numeric_spec(col)
-        entry = {"name": name, "dtype": str(col.dtype), **spec,
-                 "label": info["label"], "unit": info["unit"],
-                 "section": info["section"], "help": info["help"]}
+        entry = {
+            "name": name,
+            "dtype": str(col.dtype),
+            **spec,
+            "label": info["label"],
+            "unit": info["unit"],
+            "section": info["section"],
+            "help": info["help"],
+        }
         features.append(entry)
 
     unknown = set(FEATURE_INFO) - {f["name"] for f in features} - set(exclude)
@@ -219,8 +256,7 @@ def write_schema(schema: dict, out: Path) -> bool:
         if {**previous, "generated_at": None} == schema:
             schema = {**schema, "generated_at": previous["generated_at"]}
     if schema["generated_at"] is None:
-        schema = {**schema,
-                  "generated_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")}
+        schema = {**schema, "generated_at": datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")}
 
     text = json.dumps(schema, indent=2, ensure_ascii=False) + "\n"
     out.parent.mkdir(parents=True, exist_ok=True)
@@ -234,8 +270,12 @@ def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--data", type=Path, default=DEFAULT_DATA)
     parser.add_argument("--out", type=Path, default=DEFAULT_OUT)
-    parser.add_argument("--exclude", nargs="*", default=None,
-                        help="columns to leave out (default: dropped_features of --meta)")
+    parser.add_argument(
+        "--exclude",
+        nargs="*",
+        default=None,
+        help="columns to leave out (default: dropped_features of --meta)",
+    )
     parser.add_argument("--meta", type=Path, default=DEFAULT_META)
     args = parser.parse_args(argv)
 

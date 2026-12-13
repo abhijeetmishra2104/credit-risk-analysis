@@ -19,8 +19,9 @@ from credit_risk.models import margin, xgb_pipeline
 from credit_risk.scoring import PlattCalibrator
 from credit_risk.woe import make_scorecard
 
-FEATURES = [f for f in NUMERIC + CATEGORICAL
-            if f not in ("InterestRate", "MaritalStatus", "HasDependents")]
+FEATURES = [
+    f for f in NUMERIC + CATEGORICAL if f not in ("InterestRate", "MaritalStatus", "HasDependents")
+]
 
 
 @pytest.fixture(scope="module")
@@ -99,10 +100,15 @@ def test_tree_model_maps_one_hot_columns_back(fitted, rows):
     np.testing.assert_allclose(total, margin(model, rows), atol=1e-5)
 
 
-@pytest.mark.parametrize(("encoded", "feature"), [
-    ("num__Age", "Age"), ("cat__Education_Master's", "Education"),
-    ("cat__HasCoSigner_Yes", "HasCoSigner"), ("LoanTerm", "LoanTerm"),
-])
+@pytest.mark.parametrize(
+    ("encoded", "feature"),
+    [
+        ("num__Age", "Age"),
+        ("cat__Education_Master's", "Education"),
+        ("cat__HasCoSigner_Yes", "HasCoSigner"),
+        ("LoanTerm", "LoanTerm"),
+    ],
+)
 def test_original_feature_mapping(encoded, feature):
     assert original_feature(encoded, FEATURES) == feature
 

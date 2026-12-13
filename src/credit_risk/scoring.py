@@ -25,7 +25,7 @@ class PlattCalibrator:
     a: float = 1.0
     b: float = 0.0
 
-    def fit(self, margin, y) -> "PlattCalibrator":
+    def fit(self, margin, y) -> PlattCalibrator:
         # C=1e6: effectively unregularised, a plain 1-D logistic regression.
         lr = LogisticRegression(C=1e6, max_iter=1000)
         lr.fit(np.asarray(margin, float).reshape(-1, 1), np.asarray(y))
@@ -42,7 +42,7 @@ class PlattCalibrator:
         return {"method": "platt", **asdict(self)}
 
     @classmethod
-    def from_dict(cls, d: dict) -> "PlattCalibrator":
+    def from_dict(cls, d: dict) -> PlattCalibrator:
         if d.get("method", "platt") != "platt":
             raise ValueError(f"not a Platt calibrator: {d.get('method')!r}")
         return cls(a=float(d["a"]), b=float(d["b"]))
@@ -51,7 +51,7 @@ class PlattCalibrator:
 class IsotonicCalibrator:
     """Monotone step-function calibration of the margin (comparison only)."""
 
-    def fit(self, margin, y) -> "IsotonicCalibrator":
+    def fit(self, margin, y) -> IsotonicCalibrator:
         self.iso_ = IsotonicRegression(out_of_bounds="clip", y_min=1e-6, y_max=1 - 1e-6)
         self.iso_.fit(np.asarray(margin, float), np.asarray(y, float))
         return self
@@ -63,15 +63,18 @@ class IsotonicCalibrator:
 class Uncalibrated:
     """sigmoid(margin): the model's own probability."""
 
-    def fit(self, margin, y) -> "Uncalibrated":
+    def fit(self, margin, y) -> Uncalibrated:
         return self
 
     def predict(self, margin) -> np.ndarray:
         return expit(np.asarray(margin, float))
 
 
-CALIBRATORS = {"uncalibrated": Uncalibrated, "platt": PlattCalibrator,
-               "isotonic": IsotonicCalibrator}
+CALIBRATORS = {
+    "uncalibrated": Uncalibrated,
+    "platt": PlattCalibrator,
+    "isotonic": IsotonicCalibrator,
+}
 
 
 def cross_fit_predict(margin, y, method: str, n_folds: int = 2, seed: int = 42) -> np.ndarray:
@@ -129,9 +132,15 @@ def score_to_pd(score, scale: ScoreScale):
     return 1 / (1 + odds_good)
 
 
-def choose_pdo(pds, anchor_odds: float, anchor_score: float = 600.0,
-               lo: float = 300.0, hi: float = 900.0,
-               candidates=PDO_CANDIDATES, quantiles=(0.01, 0.99)) -> tuple[float, pandas.DataFrame]:
+def choose_pdo(
+    pds,
+    anchor_odds: float,
+    anchor_score: float = 600.0,
+    lo: float = 300.0,
+    hi: float = 900.0,
+    candidates=PDO_CANDIDATES,
+    quantiles=(0.01, 0.99),
+) -> tuple[float, pandas.DataFrame]:
     """Largest candidate PDO whose unclipped scores for the given PD quantiles
     stay inside [lo, hi], plus the table of every candidate's scores."""
     q_lo, q_hi = np.quantile(np.asarray(pds, float), quantiles)
@@ -140,9 +149,14 @@ def choose_pdo(pds, anchor_odds: float, anchor_score: float = 600.0,
         scale = ScoreScale(anchor_score, anchor_odds, pdo, lo, hi)
         s_best = float(pd_to_score(q_lo, scale, clip=False))  # lowest PD -> highest score
         s_worst = float(pd_to_score(q_hi, scale, clip=False))
-        rows.append({"pdo": pdo, f"score at PD p{quantiles[0]:.0%}": s_best,
-                     f"score at PD p{quantiles[1]:.0%}": s_worst,
-                     "fits": lo <= s_worst and s_best <= hi})
+        rows.append(
+            {
+                "pdo": pdo,
+                f"score at PD p{quantiles[0]:.0%}": s_best,
+                f"score at PD p{quantiles[1]:.0%}": s_worst,
+                "fits": lo <= s_worst and s_best <= hi,
+            }
+        )
     table = pandas.DataFrame(rows)
     fitting = table.loc[table["fits"], "pdo"]
     if fitting.empty:
@@ -173,8 +187,14 @@ def make_bands(threshold_pd: float, scale: ScoreScale, specs=BAND_SPECS) -> list
         pd_max = 1.0 if multiple is None else multiple * threshold_pd
         if not 0 < pd_max <= 1:
             raise ValueError(f"band edge {pd_max} outside (0, 1]: threshold too high")
-        bands.append({"name": name, "severity": severity, "pd_max": float(pd_max),
-                      "score_min": float(pd_to_score(pd_max, scale))})
+        bands.append(
+            {
+                "name": name,
+                "severity": severity,
+                "pd_max": float(pd_max),
+                "score_min": float(pd_to_score(pd_max, scale)),
+            }
+        )
     return bands
 
 

@@ -14,16 +14,27 @@ def test_defaults_are_absolute_repo_paths():
 
 
 def test_environment_overrides(tmp_path):
-    s = Settings.from_env({"CREDIT_DB_PATH": str(tmp_path / "h.db"),
-                           "CREDIT_ARTIFACTS_DIR": "relative/dir", "SHOW_ALL_HISTORY": "True"})
+    s = Settings.from_env(
+        {
+            "CREDIT_DB_PATH": str(tmp_path / "h.db"),
+            "CREDIT_ARTIFACTS_DIR": "relative/dir",
+            "SHOW_ALL_HISTORY": "True",
+        }
+    )
     assert s.db_path == tmp_path / "h.db"
     assert s.artifacts_dir == Path("relative/dir").resolve()
     assert s.show_all_history is True
 
 
 def test_flag_accepts_only_true_values():
-    for value, expected in [("1", True), ("yes", True), ("on", True), ("false", False),
-                            ("0", False), ("", False)]:
+    for value, expected in [
+        ("1", True),
+        ("yes", True),
+        ("on", True),
+        ("false", False),
+        ("0", False),
+        ("", False),
+    ]:
         assert Settings.from_env({"SHOW_ALL_HISTORY": value}).show_all_history is expected
 
 

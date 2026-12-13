@@ -13,13 +13,18 @@ def data():
     rng = np.random.default_rng(42)
     n = 20_000
     y = (rng.random(n) < 0.12).astype(int)
-    X = pd.DataFrame({
-        "noise": rng.normal(size=n),
-        "strong": rng.normal(size=n) + 2.0 * y,
-        "cat_noise": rng.choice(["a", "b", "c"], n),
-        "cat_strong": np.where(y == 1, rng.choice(["x", "y"], n, p=[0.8, 0.2]),
-                               rng.choice(["x", "y"], n, p=[0.2, 0.8])),
-    })
+    X = pd.DataFrame(
+        {
+            "noise": rng.normal(size=n),
+            "strong": rng.normal(size=n) + 2.0 * y,
+            "cat_noise": rng.choice(["a", "b", "c"], n),
+            "cat_strong": np.where(
+                y == 1,
+                rng.choice(["x", "y"], n, p=[0.8, 0.2]),
+                rng.choice(["x", "y"], n, p=[0.2, 0.8]),
+            ),
+        }
+    )
     return X, y
 
 
@@ -118,7 +123,8 @@ def test_scorecard_margin_matches_probability(data):
     np.testing.assert_allclose(margin(card, X), logit(card.predict_proba(X)[:, 1]), atol=1e-8)
 
 
-@pytest.mark.parametrize(("iv", "label"), [(0.01, "useless"), (0.05, "weak"),
-                                            (0.2, "medium"), (0.5, "strong")])
+@pytest.mark.parametrize(
+    ("iv", "label"), [(0.01, "useless"), (0.05, "weak"), (0.2, "medium"), (0.5, "strong")]
+)
 def test_iv_strength(iv, label):
     assert iv_strength(iv) == label

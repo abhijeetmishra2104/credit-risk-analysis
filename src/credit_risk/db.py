@@ -21,7 +21,7 @@ import json
 import sqlite3
 import threading
 from collections.abc import Mapping
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -45,12 +45,19 @@ COLUMNS = {  # name -> type, in table order
     "model_version": "TEXT",
     "created_at": "TEXT",
 }
-DISPLAY_COLUMNS = ["created_at", "applicant_name", "pd", "score", "band", "decision",
-                   "model_version"]
+DISPLAY_COLUMNS = [
+    "created_at",
+    "applicant_name",
+    "pd",
+    "score",
+    "band",
+    "decision",
+    "model_version",
+]
 
 
 def _now() -> str:
-    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+    return datetime.now(UTC).isoformat(timespec="seconds")
 
 
 def _table_columns(conn: sqlite3.Connection, table: str) -> list[str]:
@@ -58,8 +65,12 @@ def _table_columns(conn: sqlite3.Connection, table: str) -> list[str]:
 
 
 def table_exists(conn: sqlite3.Connection, table: str) -> bool:
-    return conn.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?",
-                        (table,)).fetchone() is not None
+    return (
+        conn.execute(
+            "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?", (table,)
+        ).fetchone()
+        is not None
+    )
 
 
 def migrate(conn: sqlite3.Connection) -> list[str]:
@@ -84,7 +95,8 @@ def migrate(conn: sqlite3.Connection) -> list[str]:
             moved = conn.execute(
                 f"INSERT INTO {TABLE} (applicant_name, pd, score, decision, model_version, "
                 "created_at) SELECT name, probability_of_default, risk_score, decision, "
-                f"model_version, timestamp FROM {LEGACY_TABLE}").rowcount
+                f"model_version, timestamp FROM {LEGACY_TABLE}"
+            ).rowcount
             conn.execute(f"DROP TABLE {LEGACY_TABLE}")
             changes.append(f"moved {moved} rows from {LEGACY_TABLE}")
     return changes
@@ -101,8 +113,13 @@ class HistoryStore:
         with self._lock:
             self.migrations = migrate(self._conn)
 
-    def add(self, session_id: str, applicant_name: str, inputs: Mapping[str, Any],
-            assessment: Assessment) -> int:
+    def add(
+        self,
+        session_id: str,
+        applicant_name: str,
+        inputs: Mapping[str, Any],
+        assessment: Assessment,
+    ) -> int:
         row = {
             "session_id": session_id,
             "applicant_name": applicant_name,
@@ -118,13 +135,16 @@ class HistoryStore:
         names = ", ".join(row)
         marks = ", ".join("?" for _ in row)
         with self._lock, self._conn:
-            cur = self._conn.execute(f"INSERT INTO {TABLE} ({names}) VALUES ({marks})",
-                                     tuple(row.values()))
+            cur = self._conn.execute(
+                f"INSERT INTO {TABLE} ({names}) VALUES ({marks})", tuple(row.values())
+            )
         return int(cur.lastrowid)
 
     def _frame(self, where: str = "", params: tuple = ()) -> pd.DataFrame:
-        query = (f"SELECT {', '.join(DISPLAY_COLUMNS)} FROM {TABLE} {where} "
-                 "ORDER BY created_at DESC, id DESC")
+        query = (
+            f"SELECT {', '.join(DISPLAY_COLUMNS)} FROM {TABLE} {where} "
+            "ORDER BY created_at DESC, id DESC"
+        )
         with self._lock:
             return pd.read_sql_query(query, self._conn, params=params)
 
