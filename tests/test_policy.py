@@ -83,7 +83,6 @@ def test_all_triggered_reasons_are_reported(applicant):
     assert decision.label == KNOCKOUT_LABEL
 
 
-@pytest.mark.slow
 @pytest.mark.parametrize("rule", RULES, ids=lambda r: r.id)
 def test_rule_is_supported_by_training_data(training_df, rule):
     """Kept only if triggered default rate >= 1.2x overall and it fires for <= 30%."""
