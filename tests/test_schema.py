@@ -10,6 +10,7 @@ from credit_risk.schema import (
     feature_names,
     load_schema,
     to_model_frame,
+    validate_applicant_name,
     validate_inputs,
 )
 
@@ -235,3 +236,28 @@ def test_app_defaults_inside_training_range(training_ranges, tmp_path, monkeypat
     assert not out_of_range, "defaults outside training range: " + ", ".join(out_of_range)
     expected = set(training_ranges) & set(feature_names(load_schema(SCHEMA_PATH)))
     assert seen == expected, f"numeric features without a widget: {expected - seen}"
+
+
+# --- Applicant name --------------------------------------------------------------
+
+@pytest.mark.parametrize("name", ["Jo", "Jane O'Brien-Smith", "  Dr. Ada Lovelace  ", "José Núñez",
+                                  "李小龙", "A" * 100])
+def test_valid_applicant_names(name):
+    assert validate_applicant_name(name) == []
+
+
+@pytest.mark.parametrize(("name", "fragment"), [
+    ("", "2-100 characters"),
+    ("   ", "2-100 characters"),
+    ("J", "2-100 characters"),
+    ("A" * 101, "2-100 characters"),
+    ("../evil", "only letters"),
+    ("<b>x", "only letters"),
+    ("Robert'); DROP TABLE history;--", "only letters"),
+    ("Agent 007", "only letters"),
+    ("--", "must contain a letter"),
+    (None, "expected text"),
+])
+def test_invalid_applicant_names(name, fragment):
+    errors = validate_applicant_name(name)
+    assert errors and any(fragment in e for e in errors), errors

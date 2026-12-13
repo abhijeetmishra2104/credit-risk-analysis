@@ -22,8 +22,9 @@ def app(tmp_path, monkeypatch):
 
 
 def assess(at):
-    """Fill in the applicant name and click the Assess button."""
-    at.text_input[0].set_value(APPLICANT)
+    """Fill in the applicant name, rerun (the button is enabled once the name is
+    valid) and click the Assess button."""
+    at.text_input[0].set_value(APPLICANT).run()
     next(b for b in at.button if "Assess" in b.label).click().run()
     assert not at.exception, at.exception
     return at
@@ -197,7 +198,7 @@ def test_report_download_is_built_in_memory(tmp_path, monkeypatch):
     monkeypatch.setenv("CREDIT_DB_PATH", str(tmp_path / "history.db"))
     monkeypatch.chdir(work)
     at = AppTest.from_file(str(APP_PATH), default_timeout=120).run()
-    at.text_input[0].set_value("Jane O'Brien-Smith")
+    at.text_input[0].set_value("Jane O'Brien-Smith").run()
     next(b for b in at.button if "Assess" in b.label).click().run()
     assert not at.exception, at.exception
     downloads = at.get("download_button")
@@ -205,3 +206,24 @@ def test_report_download_is_built_in_memory(tmp_path, monkeypatch):
     assert downloads[0].proto.label.endswith("Download Credit Report")
     assert list(work.iterdir()) == []  # nothing written next to the app's cwd
     assert sorted(p.name for p in tmp_path.iterdir()) == ["history.db", "work"]
+
+
+@pytest.mark.parametrize("name", ["", " ", "<b>x", "../evil"])
+def test_invalid_name_blocks_the_assessment(app, name):
+    from streamlit.testing.v1.errors import AppTestError
+
+    app.text_input[0].set_value(name).run()
+    assert not app.exception, app.exception
+    button = next(b for b in app.button if "Assess" in b.label)
+    assert button.disabled
+    with pytest.raises(AppTestError, match="disabled"):
+        button.click()
+    assert not app.metric, "assessment ran without a valid applicant name"
+    if name.strip():
+        assert any("only letters" in e.value for e in app.error)
+
+
+def test_valid_name_enables_the_assessment(app):
+    app.text_input[0].set_value("  Ada Lovelace ").run()
+    assert not next(b for b in app.button if "Assess" in b.label).disabled
+    assert not app.error

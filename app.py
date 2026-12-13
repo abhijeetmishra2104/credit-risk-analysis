@@ -11,7 +11,7 @@ import matplotlib.pyplot as plt
 from credit_risk.config import get_settings
 from credit_risk.predict import CreditRiskModel, ValidationError
 from credit_risk.report import build_pdf, safe_filename
-from credit_risk.schema import features_in_section
+from credit_risk.schema import NAME_MAX_LENGTH, features_in_section, validate_applicant_name
 
 # ---------------- PATHS ----------------
 # Absolute paths from credit_risk.config (environment variables override them),
@@ -112,7 +112,10 @@ def waterfall_figure(explanation):
 st.title("🏦 Industrial Credit Risk Assessment System")
 st.caption("WoE scorecard • Calibrated PD • Cost-based risk bands • SHAP explanations")
 
-name = st.text_input("Applicant Name")
+name = st.text_input("Applicant Name", max_chars=NAME_MAX_LENGTH).strip()
+name_errors = validate_applicant_name(name)
+if name and name_errors:
+    st.error("\n".join(name_errors))
 
 SECTION_TITLES = {
     "personal": "👤 Personal Details",
@@ -157,7 +160,15 @@ for section in schema["sections"]:
         input_data[feature["name"]] = feature_widget(feature)
 
 # ---------------- ASSESS ----------------
-if st.button("🔍 Assess Credit Risk"):
+assess_clicked = st.button(
+    "🔍 Assess Credit Risk",
+    disabled=bool(name_errors),
+    help="Enter a valid applicant name first." if name_errors else None,
+)
+if assess_clicked:
+    if name_errors:  # the button is disabled, but never assess without a valid name
+        st.error("\n".join(name_errors))
+        st.stop()
 
     # Validation, calibrated PD, Risk Score, knock-outs, band and reason codes
     try:
