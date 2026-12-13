@@ -1,0 +1,15 @@
+# Allowlist: the build context holds only what the image needs. Everything
+# else (git data, virtualenvs, the training CSV, notebooks, reports, tests,
+# local databases and PDFs, caches) stays out.
+*
+!Dockerfile
+!requirements.txt
+!app.py
+!bank_logo.png
+!src/
+!artifacts/
+**/__pycache__
+**/*.pyc
+**/*.egg-info
+*.db
+*.pdf
