@@ -99,6 +99,33 @@ def validate_inputs(inputs: Mapping[str, Any], schema: Mapping) -> list[str]:
     return errors
 
 
+NAME_MIN_LENGTH, NAME_MAX_LENGTH = 2, 100
+NAME_PUNCTUATION = " .'-"
+
+
+def validate_applicant_name(name: Any) -> list[str]:
+    """Problems with an applicant name; an empty list means it is acceptable.
+
+    After trimming spaces the name must be 2-100 characters of letters (any
+    alphabet), spaces and . ' - only, with at least one letter.
+    """
+    if not isinstance(name, str):
+        return ["applicant name: expected text"]
+    name = name.strip()
+    errors = []
+    if not NAME_MIN_LENGTH <= len(name) <= NAME_MAX_LENGTH:
+        errors.append(f"applicant name: must be {NAME_MIN_LENGTH}-{NAME_MAX_LENGTH} characters")
+    bad = sorted({c for c in name if not (c.isalpha() or c in NAME_PUNCTUATION)})
+    if bad:
+        errors.append(
+            "applicant name: only letters, spaces and . ' - are allowed "
+            f"(found {' '.join(repr(c) for c in bad)})"
+        )
+    elif name and not any(c.isalpha() for c in name):
+        errors.append("applicant name: must contain a letter")
+    return errors
+
+
 def to_model_frame(inputs: Mapping[str, Any], schema: Mapping) -> pd.DataFrame:
     """One-row DataFrame in schema (model) column order, cast to the training dtypes.
 

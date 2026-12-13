@@ -1,0 +1,56 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      reproduce:
+        description: "Also retrain the model and check it reproduces the committed artifacts"
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: lint and test (Python ${{ matrix.python-version }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.11", "3.12"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+      - uses: astral-sh/setup-uv@v6
+      - name: Install dependencies
+        run: uv pip install --system -r requirements-dev.txt
+      - name: Lint
+        run: ruff check .
+      - name: Check formatting
+        run: ruff format --check .
+      - name: Test with coverage
+        env:
+          MPLBACKEND: Agg
+        run: pytest -m "not slow" --cov=credit_risk --cov-fail-under=80
+
+  reproduce-model:
+    name: retrain and compare with committed artifacts
+    if: github.event_name == 'workflow_dispatch' && inputs.reproduce
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: astral-sh/setup-uv@v6
+      - name: Install dependencies
+        run: uv pip install --system -r requirements-dev.txt
+      - name: Training reproduction test
+        env:
+          MPLBACKEND: Agg
+        run: pytest -m slow tests/test_train_reproduction.py

@@ -1,16 +1,16 @@
 """Feature schema: generated from the training data and used to build the app form."""
 
-import importlib.util
-
 import joblib
 import pytest
 
 from conftest import APP_PATH, ROOT, SCHEMA_PATH
+from credit_risk import schema_builder as builder
 from credit_risk.schema import (
     defaults,
     feature_names,
     load_schema,
     to_model_frame,
+    validate_applicant_name,
     validate_inputs,
 )
 
@@ -31,6 +31,7 @@ def _feature(schema, name):
 
 # --- Schema agrees with the model and the data ---------------------------------
 
+
 def test_schema_matches_model(schema, model):
     assert feature_names(schema) == list(model.feature_names_in_)
 
@@ -41,10 +42,10 @@ def test_schema_matches_model_metadata(schema):
     meta = json.loads((ROOT / "artifacts" / "model_meta.json").read_text(encoding="utf-8"))
     assert feature_names(schema) == meta["features"]
     assert schema["excluded_features"] == sorted(
-        f for f in meta["dropped_features"] if f != "LoanID")
+        f for f in meta["dropped_features"] if f != "LoanID"
+    )
 
 
-@pytest.mark.slow
 def test_schema_dtypes_match_training_data(schema, training_df):
     used = training_df[feature_names(schema)]
     assert {f["name"]: f["dtype"] for f in schema["features"]} == {
@@ -52,26 +53,12 @@ def test_schema_dtypes_match_training_data(schema, training_df):
     }
 
 
-@pytest.mark.slow
 def test_schema_file_is_up_to_date_with_training_data(schema, training_df):
     """Regenerating from the CSV gives the committed schema (apart from its timestamp)."""
-    spec = importlib.util.spec_from_file_location(
-        "build_feature_schema", ROOT / "scripts" / "build_feature_schema.py"
+    fresh = builder.build_schema(
+        training_df, ROOT / "Loan_default.csv", builder.excluded_from_meta()
     )
-    builder = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(builder)
-    fresh = builder.build_schema(training_df, ROOT / "Loan_default.csv",
-                                 builder.excluded_from_meta())
     assert fresh == {**schema, "generated_at": None}
-
-
-def _builder():
-    spec = importlib.util.spec_from_file_location(
-        "build_feature_schema", ROOT / "scripts" / "build_feature_schema.py"
-    )
-    builder = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(builder)
-    return builder
 
 
 @pytest.fixture(scope="module")
@@ -83,9 +70,9 @@ def small_df():
 
 
 def test_excluded_features_are_left_out_and_recorded(small_df):
-    builder = _builder()
-    out = builder.build_schema(small_df, ROOT / "Loan_default.csv",
-                               exclude=["InterestRate", "MaritalStatus"])
+    out = builder.build_schema(
+        small_df, ROOT / "Loan_default.csv", exclude=["InterestRate", "MaritalStatus"]
+    )
     names = [f["name"] for f in out["features"]]
     assert "InterestRate" not in names and "MaritalStatus" not in names
     assert len(names) == small_df.shape[1] - 1 - 2  # minus target and the two excluded
@@ -93,22 +80,24 @@ def test_excluded_features_are_left_out_and_recorded(small_df):
 
 
 def test_no_exclusion_adds_no_key(small_df):
-    out = _builder().build_schema(small_df, ROOT / "Loan_default.csv")
+    out = builder.build_schema(small_df, ROOT / "Loan_default.csv")
     assert "excluded_features" not in out
 
 
 def test_excluding_an_unknown_column_fails(small_df):
     with pytest.raises(KeyError, match="NotAColumn"):
-        _builder().build_schema(small_df, ROOT / "Loan_default.csv", exclude=["NotAColumn"])
+        builder.build_schema(small_df, ROOT / "Loan_default.csv", exclude=["NotAColumn"])
 
 
 def test_exclusions_read_from_model_metadata(tmp_path):
     import json
 
     meta = tmp_path / "model_meta.json"
-    meta.write_text(json.dumps({"dropped_features": {"LoanID": "id", "HasDependents": "x",
-                                                     "InterestRate": "y"}}))
-    builder = _builder()
+    meta.write_text(
+        json.dumps(
+            {"dropped_features": {"LoanID": "id", "HasDependents": "x", "InterestRate": "y"}}
+        )
+    )
     assert builder.excluded_from_meta(meta) == ["HasDependents", "InterestRate"]
     assert builder.excluded_from_meta(tmp_path / "missing.json") == []
 
@@ -149,6 +138,7 @@ def test_money_fields_are_in_plain_training_units(schema):
 
 # --- validate_inputs -------------------------------------------------------------
 
+
 def test_defaults_are_valid(schema):
     assert validate_inputs(defaults(schema), schema) == []
 
@@ -182,8 +172,14 @@ def test_values_outside_options_reported(schema, name, value):
 
 @pytest.mark.parametrize(
     ("name", "value"),
-    [("Age", "43"), ("Age", 43.5), ("Age", True), ("DTIRatio", "0.3"),
-     ("DTIRatio", float("nan")), ("Education", 1)],
+    [
+        ("Age", "43"),
+        ("Age", 43.5),
+        ("Age", True),
+        ("DTIRatio", "0.3"),
+        ("DTIRatio", float("nan")),
+        ("Education", 1),
+    ],
 )
 def test_wrong_types_reported(schema, name, value):
     errors = validate_inputs({**defaults(schema), name: value}, schema)
@@ -195,6 +191,7 @@ def test_integral_float_accepted_for_int_feature(schema):
 
 
 # --- to_model_frame --------------------------------------------------------------
+
 
 def test_model_frame_has_schema_order_and_dtypes(schema):
     frame = to_model_frame({**defaults(schema), "Age": 43.0, "DTIRatio": 1 / 4}, schema)
@@ -219,6 +216,7 @@ def test_default_applicant_gets_a_probability(schema, model):
 
 # --- App defaults (end-to-end) ----------------------------------------------
 
+
 def _feature_for_widget(widget, features):
     """Map a Streamlit widget to its feature: by key 'feat_<name>', else by label."""
     key = getattr(widget, "key", None) or ""
@@ -229,7 +227,6 @@ def _feature_for_widget(widget, features):
     return max(matches, key=len) if matches else None
 
 
-@pytest.mark.slow
 def test_app_defaults_inside_training_range(training_ranges, tmp_path, monkeypatch):
     """Every numeric input must start inside the range the model was trained on."""
     from streamlit.testing.v1 import AppTest
@@ -252,3 +249,49 @@ def test_app_defaults_inside_training_range(training_ranges, tmp_path, monkeypat
     assert not out_of_range, "defaults outside training range: " + ", ".join(out_of_range)
     expected = set(training_ranges) & set(feature_names(load_schema(SCHEMA_PATH)))
     assert seen == expected, f"numeric features without a widget: {expected - seen}"
+
+
+# --- Applicant name --------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "name", ["Jo", "Jane O'Brien-Smith", "  Dr. Ada Lovelace  ", "José Núñez", "李小龙", "A" * 100]
+)
+def test_valid_applicant_names(name):
+    assert validate_applicant_name(name) == []
+
+
+@pytest.mark.parametrize(
+    ("name", "fragment"),
+    [
+        ("", "2-100 characters"),
+        ("   ", "2-100 characters"),
+        ("J", "2-100 characters"),
+        ("A" * 101, "2-100 characters"),
+        ("../evil", "only letters"),
+        ("<b>x", "only letters"),
+        ("Robert'); DROP TABLE history;--", "only letters"),
+        ("Agent 007", "only letters"),
+        ("--", "must contain a letter"),
+        (None, "expected text"),
+    ],
+)
+def test_invalid_applicant_names(name, fragment):
+    errors = validate_applicant_name(name)
+    assert errors and any(fragment in e for e in errors), errors
+
+
+def test_builder_cli_writes_then_keeps_the_schema(small_df, tmp_path, capsys):
+    data, out = tmp_path / "loans.csv", tmp_path / "schema.json"
+    small_df.assign(LoanID="x").to_csv(data, index=False)
+    builder.main(["--data", str(data), "--out", str(out), "--exclude", "InterestRate"])
+    assert "written" in capsys.readouterr().out
+    first = out.read_text(encoding="utf-8")
+    builder.main(["--data", str(data), "--out", str(out), "--exclude", "InterestRate"])
+    assert "unchanged" in capsys.readouterr().out
+    assert out.read_text(encoding="utf-8") == first  # generated_at kept: byte-identical
+
+
+def test_builder_rejects_columns_without_labels(small_df):
+    with pytest.raises(KeyError, match="FEATURE_INFO"):
+        builder.build_schema(small_df.assign(Mystery=1), ROOT / "Loan_default.csv")

@@ -24,21 +24,26 @@ def group_report(groups, y, approved) -> pd.DataFrame:
     """Per group: count, actual default rate, approval rate, the share of good
     (non-default) applicants approved ("equal opportunity" true-positive rate)
     and the default rate among approved applicants."""
-    frame = pd.DataFrame({
-        "group": pd.Series(groups).reset_index(drop=True),  # keeps categorical order
-        "y": np.asarray(y, dtype=float),
-        "approved": np.asarray(approved, dtype=bool),
-    })
+    frame = pd.DataFrame(
+        {
+            "group": pd.Series(groups).reset_index(drop=True),  # keeps categorical order
+            "y": np.asarray(y, dtype=float),
+            "approved": np.asarray(approved, dtype=bool),
+        }
+    )
+
     def summarise(g: pd.DataFrame) -> pd.Series:
         g_good = g["y"] == 0
         approved_rows = g.loc[g["approved"], "y"]
-        return pd.Series({
-            "count": len(g),
-            "default_rate": g["y"].mean(),
-            "approval_rate": g["approved"].mean(),
-            "good_approval_rate": g.loc[g_good, "approved"].mean() if g_good.any() else np.nan,
-            "approved_default_rate": approved_rows.mean() if len(approved_rows) else np.nan,
-        })
+        return pd.Series(
+            {
+                "count": len(g),
+                "default_rate": g["y"].mean(),
+                "approval_rate": g["approved"].mean(),
+                "good_approval_rate": g.loc[g_good, "approved"].mean() if g_good.any() else np.nan,
+                "approved_default_rate": approved_rows.mean() if len(approved_rows) else np.nan,
+            }
+        )
 
     out = frame.groupby("group", observed=True)[["y", "approved"]].apply(summarise)
     out["count"] = out["count"].astype(int)

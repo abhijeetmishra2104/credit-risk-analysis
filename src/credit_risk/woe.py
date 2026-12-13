@@ -14,6 +14,8 @@ the WoE of the portfolio as a whole.
 
 from __future__ import annotations
 
+from itertools import pairwise
+
 import numpy as np
 import pandas as pd
 from sklearn.base import BaseEstimator, TransformerMixin
@@ -70,8 +72,13 @@ def _numeric_bins(x: np.ndarray, y: np.ndarray, max_bins: int, min_share: float)
 class WoEBinner(BaseEstimator, TransformerMixin):
     """Replace every feature by the WoE of the bin its value falls in."""
 
-    def __init__(self, max_bins: int = 10, min_bin_share: float = 0.05,
-                 rare_share: float = 0.01, categorical: list[str] | None = None):
+    def __init__(
+        self,
+        max_bins: int = 10,
+        min_bin_share: float = 0.05,
+        rare_share: float = 0.01,
+        categorical: list[str] | None = None,
+    ):
         self.max_bins = max_bins
         self.min_bin_share = min_bin_share
         self.rare_share = rare_share
@@ -93,7 +100,7 @@ class WoEBinner(BaseEstimator, TransformerMixin):
         idx = np.searchsorted(spec["edges"], x, side="left")
         return np.where(np.isnan(x), -1, idx)
 
-    def fit(self, X: pd.DataFrame, y) -> "WoEBinner":
+    def fit(self, X: pd.DataFrame, y) -> WoEBinner:
         X = pd.DataFrame(X)
         y = np.asarray(y).astype(float)
         self.feature_names_in_ = np.asarray(X.columns, dtype=object)
@@ -105,16 +112,19 @@ class WoEBinner(BaseEstimator, TransformerMixin):
                 share = values.astype(object).value_counts(normalize=True)
                 kept = sorted(str(v) for v in share.index[share >= self.rare_share])
                 labels = kept + ([OTHER] if (share < self.rare_share).any() else [])
-                groups = {lvl: labels.index(str(lvl) if str(lvl) in kept else OTHER)
-                          for lvl in share.index}
+                groups = {
+                    lvl: labels.index(str(lvl) if str(lvl) in kept else OTHER)
+                    for lvl in share.index
+                }
                 if OTHER in labels:
                     groups.setdefault(OTHER, labels.index(OTHER))
                 self.bins_[col] = {"kind": "categorical", "groups": groups, "labels": labels}
             else:
-                edges = _numeric_bins(values.to_numpy(dtype=float), y,
-                                      self.max_bins, self.min_bin_share)
+                edges = _numeric_bins(
+                    values.to_numpy(dtype=float), y, self.max_bins, self.min_bin_share
+                )
                 bounds = np.concatenate([[-np.inf], edges, [np.inf]])
-                labels = [f"({lo:g}, {hi:g}]" for lo, hi in zip(bounds[:-1], bounds[1:])]
+                labels = [f"({lo:g}, {hi:g}]" for lo, hi in pairwise(bounds)]
                 self.bins_[col] = {"kind": "numeric", "edges": edges, "labels": labels}
 
             idx = self._bin_index(col, values)
@@ -126,11 +136,16 @@ class WoEBinner(BaseEstimator, TransformerMixin):
             woe, iv_parts = _woe_iv(good, bad)
             self.woe_[col] = woe
             self.iv_[col] = float(iv_parts.sum())
-            self.bin_tables_[col] = pd.DataFrame({
-                "bin": self.bins_[col]["labels"], "count": counts.astype(int),
-                "defaults": bad.astype(int), "default_rate": bad / np.maximum(counts, 1),
-                "woe": woe, "iv": iv_parts,
-            })
+            self.bin_tables_[col] = pd.DataFrame(
+                {
+                    "bin": self.bins_[col]["labels"],
+                    "count": counts.astype(int),
+                    "defaults": bad.astype(int),
+                    "default_rate": bad / np.maximum(counts, 1),
+                    "woe": woe,
+                    "iv": iv_parts,
+                }
+            )
         return self
 
     def transform(self, X: pd.DataFrame) -> pd.DataFrame:
@@ -147,11 +162,13 @@ class WoEBinner(BaseEstimator, TransformerMixin):
 
     def iv_table(self) -> pd.DataFrame:
         """Features ranked by IV, with the bin count and the usual strength reading."""
-        table = pd.DataFrame({
-            "feature": list(self.iv_),
-            "iv": list(self.iv_.values()),
-            "n_bins": [len(self.bins_[c]["labels"]) for c in self.iv_],
-        })
+        table = pd.DataFrame(
+            {
+                "feature": list(self.iv_),
+                "iv": list(self.iv_.values()),
+                "n_bins": [len(self.bins_[c]["labels"]) for c in self.iv_],
+            }
+        )
         table["strength"] = table["iv"].map(iv_strength)
         return table.sort_values("iv", ascending=False, ignore_index=True)
 
@@ -168,7 +185,9 @@ def make_scorecard(categorical: list[str] | None = None, C: float = 1.0) -> Pipe
     ``credit_risk.models``, so margin, calibration and explanation code treat
     every candidate model the same way.
     """
-    return Pipeline([
-        ("preprocessor", WoEBinner(categorical=categorical)),
-        ("model", LogisticRegression(C=C, max_iter=2000)),
-    ])
+    return Pipeline(
+        [
+            ("preprocessor", WoEBinner(categorical=categorical)),
+            ("model", LogisticRegression(C=C, max_iter=2000)),
+        ]
+    )

@@ -15,5 +15,28 @@ where = ["src"]
 testpaths = ["tests"]
 addopts = "-ra"
 markers = [
-    "slow: tests that start the Streamlit app or read the full training CSV",
+    "slow: retrains the model on the full training data (run on demand in CI)",
 ]
+
+[tool.coverage.run]
+source = ["credit_risk"]
+branch = true
+
+[tool.coverage.report]
+show_missing = true
+skip_covered = false
+fail_under = 80
+exclude_also = ["if __name__ == .__main__.:", "if TYPE_CHECKING:"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+# Notebooks are jupytext sources paired with executed .ipynb files: editing
+# them means re-running the analysis, so they are not linted or reformatted.
+extend-exclude = ["notebooks"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "SIM"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["credit_risk", "conftest"]

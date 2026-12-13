@@ -1,5 +1,5 @@
 {
-  "model_version": "20261212-67cdefa",
+  "model_version": "20261213-9c13905",
   "chosen_model": "B: WoE scorecard",
   "threshold_pd": 0.245,
   "test": {
@@ -86,7 +86,10 @@
       "precision": 0.3347308031774051,
       "recall": 0.25577474287641205,
       "approval_rate": 0.9112590561973761,
-      "approved_default_rate": 0.09484722162533843
+      "approved_default_rate": 0.09484722162533843,
+      "profit": 448664188.32715666,
+      "profit_approve_all": 390895754.80760527,
+      "profit_vs_approve_all": 57768433.5195514
     }
   }
 }

@@ -41,10 +41,12 @@ def calibration_table(y, p, n_bins: int = 10) -> pd.DataFrame:
     """Mean predicted PD and observed default rate per quantile bin of p."""
     y, p = np.asarray(y, float), np.asarray(p, float)
     bins = _quantile_bins(p, n_bins)
-    return (pd.DataFrame({"bin": bins, "y": y, "p": p})
-            .groupby("bin").agg(count=("y", "size"), mean_pd=("p", "mean"),
-                                default_rate=("y", "mean"))
-            .reset_index())
+    return (
+        pd.DataFrame({"bin": bins, "y": y, "p": p})
+        .groupby("bin")
+        .agg(count=("y", "size"), mean_pd=("p", "mean"), default_rate=("y", "mean"))
+        .reset_index()
+    )
 
 
 def expected_calibration_error(y, p, n_bins: int = 10) -> float:
@@ -85,11 +87,18 @@ def gains_table(y, p, n: int = 10) -> pd.DataFrame:
     capture of all defaults, and lift over the portfolio default rate."""
     y, p = np.asarray(y, float), np.asarray(p, float)
     group = n - _quantile_bins(p, n)  # highest PD -> group 1
-    t = (pd.DataFrame({"group": group, "y": y, "p": p})
-         .groupby("group").agg(count=("y", "size"), defaults=("y", "sum"),
-                               min_pd=("p", "min"), max_pd=("p", "max"),
-                               mean_pd=("p", "mean"))
-         .reset_index())
+    t = (
+        pd.DataFrame({"group": group, "y": y, "p": p})
+        .groupby("group")
+        .agg(
+            count=("y", "size"),
+            defaults=("y", "sum"),
+            min_pd=("p", "min"),
+            max_pd=("p", "max"),
+            mean_pd=("p", "mean"),
+        )
+        .reset_index()
+    )
     t["defaults"] = t["defaults"].astype(int)
     overall = y.mean()
     t["default_rate"] = t["defaults"] / t["count"]
@@ -130,7 +139,10 @@ def threshold_metrics(y, p, threshold: float) -> dict[str, float]:
     approved = ~declined
     return {
         "threshold": float(threshold),
-        "tn": int(tn), "fp": int(fp), "fn": int(fn), "tp": int(tp),
+        "tn": int(tn),
+        "fp": int(fp),
+        "fn": int(fn),
+        "tp": int(tp),
         "precision": float(tp / (tp + fp)) if tp + fp else float("nan"),
         "recall": float(tp / (tp + fn)) if tp + fn else float("nan"),
         "approval_rate": float(approved.mean()),

@@ -4,8 +4,6 @@ import pytest
 
 from conftest import APP_PATH
 
-pytestmark = pytest.mark.slow
-
 APPLICANT = "Test Applicant"
 
 
@@ -22,8 +20,9 @@ def app(tmp_path, monkeypatch):
 
 
 def assess(at):
-    """Fill in the applicant name and click the Assess button."""
-    at.text_input[0].set_value(APPLICANT)
+    """Fill in the applicant name, rerun (the button is enabled once the name is
+    valid) and click the Assess button."""
+    at.text_input[0].set_value(APPLICANT).run()
     next(b for b in at.button if "Assess" in b.label).click().run()
     assert not at.exception, at.exception
     return at
@@ -49,8 +48,11 @@ def test_default_applicant_not_auto_rejected(app):
 
 def test_no_bureau_score_name_in_the_app(app):
     at = assess(app)
-    shown = " ".join([m.label for m in at.metric] + [md.value for md in at.markdown]
-                     + [c.value for c in at.caption])
+    shown = " ".join(
+        [m.label for m in at.metric]
+        + [md.value for md in at.markdown]
+        + [c.value for c in at.caption]
+    )
     assert "CIBIL" not in shown.upper()
 
 
@@ -120,24 +122,78 @@ def test_knockout_reasons_listed(app):
 # of artifacts/model_meta.json (PD 0.0613, 0.1838, 0.3063 and 0.5039 under the
 # WoE scorecard); none breaks a knock-out rule.
 BAND_APPLICANTS = {
-    "success": ("Approve – standard pricing", dict(
-        Age=41, Income=121115, LoanAmount=128168, CreditScore=821, MonthsEmployed=63,
-        NumCreditLines=2, LoanTerm=24, DTIRatio=0.7, Education="PhD",
-        EmploymentType="Full-time", HasMortgage="No", LoanPurpose="Auto", HasCoSigner="No")),
-    "info": ("Approve – risk-based pricing", dict(
-        Age=39, Income=40171, LoanAmount=79073, CreditScore=610, MonthsEmployed=34,
-        NumCreditLines=1, LoanTerm=48, DTIRatio=0.32, Education="High School",
-        EmploymentType="Unemployed", HasMortgage="No", LoanPurpose="Home", HasCoSigner="No")),
-    "warning": ("Refer to manual review", dict(
-        Age=20, Income=31560, LoanAmount=87526, CreditScore=642, MonthsEmployed=42,
-        NumCreditLines=4, LoanTerm=60, DTIRatio=0.45, Education="Bachelor's",
-        EmploymentType="Self-employed", HasMortgage="No", LoanPurpose="Business",
-        HasCoSigner="Yes")),
-    "error": ("Decline", dict(
-        Age=26, Income=22443, LoanAmount=106106, CreditScore=302, MonthsEmployed=12,
-        NumCreditLines=1, LoanTerm=24, DTIRatio=0.87, Education="Master's",
-        EmploymentType="Part-time", HasMortgage="No", LoanPurpose="Education",
-        HasCoSigner="No")),
+    "success": (
+        "Approve – standard pricing",
+        dict(
+            Age=41,
+            Income=121115,
+            LoanAmount=128168,
+            CreditScore=821,
+            MonthsEmployed=63,
+            NumCreditLines=2,
+            LoanTerm=24,
+            DTIRatio=0.7,
+            Education="PhD",
+            EmploymentType="Full-time",
+            HasMortgage="No",
+            LoanPurpose="Auto",
+            HasCoSigner="No",
+        ),
+    ),
+    "info": (
+        "Approve – risk-based pricing",
+        dict(
+            Age=39,
+            Income=40171,
+            LoanAmount=79073,
+            CreditScore=610,
+            MonthsEmployed=34,
+            NumCreditLines=1,
+            LoanTerm=48,
+            DTIRatio=0.32,
+            Education="High School",
+            EmploymentType="Unemployed",
+            HasMortgage="No",
+            LoanPurpose="Home",
+            HasCoSigner="No",
+        ),
+    ),
+    "warning": (
+        "Refer to manual review",
+        dict(
+            Age=20,
+            Income=31560,
+            LoanAmount=87526,
+            CreditScore=642,
+            MonthsEmployed=42,
+            NumCreditLines=4,
+            LoanTerm=60,
+            DTIRatio=0.45,
+            Education="Bachelor's",
+            EmploymentType="Self-employed",
+            HasMortgage="No",
+            LoanPurpose="Business",
+            HasCoSigner="Yes",
+        ),
+    ),
+    "error": (
+        "Decline",
+        dict(
+            Age=26,
+            Income=22443,
+            LoanAmount=106106,
+            CreditScore=302,
+            MonthsEmployed=12,
+            NumCreditLines=1,
+            LoanTerm=24,
+            DTIRatio=0.87,
+            Education="Master's",
+            EmploymentType="Part-time",
+            HasMortgage="No",
+            LoanPurpose="Education",
+            HasCoSigner="No",
+        ),
+    ),
 }
 
 
@@ -167,3 +223,93 @@ def test_reason_codes_listed_for_a_declined_applicant(app):
 
 def test_app_does_not_read_the_training_data():
     assert "Loan_default.csv" not in APP_PATH.read_text(encoding="utf-8")
+
+
+def test_app_does_not_read_training_csv(tmp_path, monkeypatch):
+    """Run the app and an assessment with pandas.read_csv refusing the training file."""
+    import pandas as pd
+    from streamlit.testing.v1 import AppTest
+
+    real_read_csv = pd.read_csv
+
+    def guarded_read_csv(path, *args, **kwargs):
+        if "Loan_default" in str(path):
+            raise AssertionError(f"the app read the training data: {path}")
+        return real_read_csv(path, *args, **kwargs)
+
+    monkeypatch.setattr(pd, "read_csv", guarded_read_csv)
+    monkeypatch.setenv("CREDIT_DB_PATH", str(tmp_path / "history.db"))
+    monkeypatch.chdir(tmp_path)
+    at = assess(AppTest.from_file(str(APP_PATH), default_timeout=120).run())
+    assert not at.exception, at.exception
+    assert at.metric, "no assessment shown"
+
+
+def test_report_download_is_built_in_memory(tmp_path, monkeypatch):
+    from streamlit.testing.v1 import AppTest
+
+    work = tmp_path / "work"
+    work.mkdir()
+    monkeypatch.setenv("CREDIT_DB_PATH", str(tmp_path / "history.db"))
+    monkeypatch.chdir(work)
+    at = AppTest.from_file(str(APP_PATH), default_timeout=120).run()
+    at.text_input[0].set_value("Jane O'Brien-Smith").run()
+    next(b for b in at.button if "Assess" in b.label).click().run()
+    assert not at.exception, at.exception
+    downloads = at.get("download_button")
+    assert len(downloads) == 1
+    assert downloads[0].proto.label.endswith("Download Credit Report")
+    assert list(work.iterdir()) == []  # nothing written next to the app's cwd
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["history.db", "work"]
+
+
+@pytest.mark.parametrize("name", ["", " ", "<b>x", "../evil"])
+def test_invalid_name_blocks_the_assessment(app, name):
+    from streamlit.testing.v1.errors import AppTestError
+
+    app.text_input[0].set_value(name).run()
+    assert not app.exception, app.exception
+    button = next(b for b in app.button if "Assess" in b.label)
+    assert button.disabled
+    with pytest.raises(AppTestError, match="disabled"):
+        button.click()
+    assert not app.metric, "assessment ran without a valid applicant name"
+    if name.strip():
+        assert any("only letters" in e.value for e in app.error)
+
+
+def test_valid_name_enables_the_assessment(app):
+    app.text_input[0].set_value("  Ada Lovelace ").run()
+    assert not next(b for b in app.button if "Assess" in b.label).disabled
+    assert not app.error
+
+
+def test_history_is_scoped_to_the_session(tmp_path, monkeypatch):
+    """Session B, sharing the database with session A, does not see A's applicant."""
+    from streamlit.testing.v1 import AppTest
+
+    monkeypatch.setenv("CREDIT_DB_PATH", str(tmp_path / "shared.db"))
+    monkeypatch.chdir(tmp_path)
+    session_a = assess(AppTest.from_file(str(APP_PATH), default_timeout=120).run())
+    assert APPLICANT in session_a.dataframe[0].value["applicant_name"].tolist()
+
+    session_b = AppTest.from_file(str(APP_PATH), default_timeout=120).run()
+    assert session_b.dataframe[0].value.empty
+    assert len(session_b.dataframe) == 1  # no admin table
+
+
+def test_admin_view_shows_every_session(tmp_path, monkeypatch):
+    from streamlit.testing.v1 import AppTest
+
+    monkeypatch.setenv("CREDIT_DB_PATH", str(tmp_path / "shared.db"))
+    monkeypatch.chdir(tmp_path)
+    assess(AppTest.from_file(str(APP_PATH), default_timeout=120).run())
+    monkeypatch.setenv("SHOW_ALL_HISTORY", "true")
+    admin = AppTest.from_file(str(APP_PATH), default_timeout=120).run()
+    assert admin.dataframe[0].value.empty  # own session: nothing yet
+    assert APPLICANT in admin.dataframe[1].value["applicant_name"].tolist()
+
+
+def test_title_names_the_app(app):
+    assert app.title[0].value == "🏦 Credit Risk Assessment"
+    assert "Industrial" not in APP_PATH.read_text(encoding="utf-8")
