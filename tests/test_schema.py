@@ -46,7 +46,6 @@ def test_schema_matches_model_metadata(schema):
     )
 
 
-@pytest.mark.slow
 def test_schema_dtypes_match_training_data(schema, training_df):
     used = training_df[feature_names(schema)]
     assert {f["name"]: f["dtype"] for f in schema["features"]} == {
@@ -54,7 +53,6 @@ def test_schema_dtypes_match_training_data(schema, training_df):
     }
 
 
-@pytest.mark.slow
 def test_schema_file_is_up_to_date_with_training_data(schema, training_df):
     """Regenerating from the CSV gives the committed schema (apart from its timestamp)."""
     fresh = builder.build_schema(
@@ -229,7 +227,6 @@ def _feature_for_widget(widget, features):
     return max(matches, key=len) if matches else None
 
 
-@pytest.mark.slow
 def test_app_defaults_inside_training_range(training_ranges, tmp_path, monkeypatch):
     """Every numeric input must start inside the range the model was trained on."""
     from streamlit.testing.v1 import AppTest

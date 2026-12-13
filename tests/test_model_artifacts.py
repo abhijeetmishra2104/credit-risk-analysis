@@ -117,7 +117,6 @@ def test_installed_libraries_match_training_versions(meta):
     assert meta["versions"]["shap"] == shap.__version__
 
 
-@pytest.mark.slow
 def test_model_reproduces_its_own_test_metrics(meta, pipeline):
     """Re-score the test split: AUC and approval rate match the saved metrics."""
     from credit_risk.data import TARGET, load_data, split_data

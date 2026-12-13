@@ -15,7 +15,7 @@ where = ["src"]
 testpaths = ["tests"]
 addopts = "-ra"
 markers = [
-    "slow: tests that start the Streamlit app or read the full training CSV",
+    "slow: retrains the model on the full training data (run on demand in CI)",
 ]
 
 [tool.ruff]

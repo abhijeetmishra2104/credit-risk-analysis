@@ -4,8 +4,6 @@ import pytest
 
 from conftest import APP_PATH
 
-pytestmark = pytest.mark.slow
-
 APPLICANT = "Test Applicant"
 
 
