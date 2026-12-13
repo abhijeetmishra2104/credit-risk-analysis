@@ -1,6 +1,6 @@
 {
-  "model_version": "20261212-67cdefa",
-  "trained_at": "2026-12-12T18:06:43+00:00",
+  "model_version": "20261213-9c13905",
+  "trained_at": "2026-12-13T06:21:55+00:00",
   "data": {
     "file": "Loan_default.csv",
     "sha256": "1d7556a9071e7f9e872dc05a0cad174229fb1164b1cf3470ad35eed195c24278",
@@ -77,12 +77,6 @@
     "cv_auc_std": 0.00011022603404066132,
     "selection": {
       "rule": "highest validation AUC unless a simpler model (logistic or WoE scorecard) is within 0.005 AUC",
-      "valid_auc": {
-        "A: logistic regression": 0.7161386233300702,
-        "B: WoE scorecard": 0.7193922761124876,
-        "XGBoost, legacy settings": 0.7196864946015178,
-        "XGBoost, tuned": 0.7243395080107919
-      },
       "chosen": "B: WoE scorecard",
       "runner_up": {
         "name": "XGBoost, tuned",
@@ -98,6 +92,12 @@
         },
         "cv_auc_mean": 0.7243530547162469,
         "cv_auc_std": 0.0006679835699147639
+      },
+      "valid_auc": {
+        "A: logistic regression": 0.7161386233300702,
+        "B: WoE scorecard": 0.7193922761124876,
+        "XGBoost, legacy settings": 0.7196864946015178,
+        "XGBoost, tuned": 0.7243395080107919
       }
     }
   },
@@ -230,7 +230,10 @@
       "precision": 0.3347308031774051,
       "recall": 0.25577474287641205,
       "approval_rate": 0.9112590561973761,
-      "approved_default_rate": 0.09484722162533843
+      "approved_default_rate": 0.09484722162533843,
+      "profit": 448664188.32715666,
+      "profit_approve_all": 390895754.80760527,
+      "profit_vs_approve_all": 57768433.5195514
     },
     "test": {
       "roc_auc": 0.7250781470236998,
