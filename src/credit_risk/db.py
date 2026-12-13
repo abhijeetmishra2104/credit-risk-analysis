@@ -23,11 +23,12 @@ import threading
 from collections.abc import Mapping
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import pandas as pd
 
-from credit_risk.predict import Assessment
+if TYPE_CHECKING:  # importing predict loads the model stack; scripts need only the DB
+    from credit_risk.predict import Assessment
 
 TABLE = "history"
 LEGACY_TABLE = "assessments"
