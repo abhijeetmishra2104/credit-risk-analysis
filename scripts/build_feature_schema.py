@@ -7,6 +7,11 @@ trained on.
 
 Usage:
     python scripts/build_feature_schema.py [--data Loan_default.csv] [--out artifacts/feature_schema.json]
+                                           [--exclude COL ...] [--meta artifacts/model_meta.json]
+
+Columns the model does not use are left out of the schema, so the app does not
+ask for them. They come from --exclude when given, otherwise from the
+"dropped_features" of the model metadata (if that file exists).
 
 Rules:
 - min and max are the training min and max.
@@ -37,6 +42,7 @@ import pandas as pd
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_DATA = ROOT / "Loan_default.csv"
 DEFAULT_OUT = ROOT / "artifacts" / "feature_schema.json"
+DEFAULT_META = ROOT / "artifacts" / "model_meta.json"
 
 TARGET = "Default"
 ID_COLUMNS = ("LoanID",)
@@ -167,9 +173,21 @@ def categorical_spec(col: pd.Series) -> dict:
     return {"widget": "select", "options": options, "default": mode}
 
 
-def build_schema(df: pd.DataFrame, source: Path) -> dict:
+def excluded_from_meta(meta_path: Path = DEFAULT_META) -> list[str]:
+    """Feature columns the model metadata lists as dropped ([] without metadata)."""
+    if not meta_path.exists():
+        return []
+    dropped = json.loads(meta_path.read_text(encoding="utf-8")).get("dropped_features", {})
+    return sorted(c for c in dropped if c not in ID_COLUMNS)
+
+
+def build_schema(df: pd.DataFrame, source: Path, exclude: list[str] | tuple = ()) -> dict:
+    unknown_excluded = set(exclude) - set(df.columns)
+    if unknown_excluded:
+        raise KeyError(f"cannot exclude columns missing from the data: {sorted(unknown_excluded)}")
     features = []
-    for name in df.columns.drop([TARGET, *[c for c in ID_COLUMNS if c in df.columns]]):
+    skip = [TARGET, *[c for c in ID_COLUMNS if c in df.columns], *exclude]
+    for name in df.columns.drop(skip):
         if name not in FEATURE_INFO:
             raise KeyError(f"No label/unit/section for column {name!r}: add it to FEATURE_INFO")
         info = FEATURE_INFO[name]
@@ -180,11 +198,11 @@ def build_schema(df: pd.DataFrame, source: Path) -> dict:
                  "section": info["section"], "help": info["help"]}
         features.append(entry)
 
-    unknown = set(FEATURE_INFO) - {f["name"] for f in features}
+    unknown = set(FEATURE_INFO) - {f["name"] for f in features} - set(exclude)
     if unknown:
         raise KeyError(f"FEATURE_INFO lists columns missing from the data: {sorted(unknown)}")
 
-    return {
+    schema = {
         "generated_at": None,
         "source": source.name,
         "source_sha256": sha256_of(source),
@@ -193,6 +211,9 @@ def build_schema(df: pd.DataFrame, source: Path) -> dict:
         "sections": list(SECTIONS),
         "features": features,
     }
+    if exclude:
+        schema["excluded_features"] = sorted(exclude)
+    return schema
 
 
 def write_schema(schema: dict, out: Path) -> bool:
@@ -221,10 +242,14 @@ def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--data", type=Path, default=DEFAULT_DATA)
     parser.add_argument("--out", type=Path, default=DEFAULT_OUT)
+    parser.add_argument("--exclude", nargs="*", default=None,
+                        help="columns to leave out (default: dropped_features of --meta)")
+    parser.add_argument("--meta", type=Path, default=DEFAULT_META)
     args = parser.parse_args(argv)
 
+    exclude = args.exclude if args.exclude is not None else excluded_from_meta(args.meta)
     df = pd.read_csv(args.data)
-    schema = build_schema(df, args.data)
+    schema = build_schema(df, args.data, exclude)
     changed = write_schema(schema, args.out)
     status = "written" if changed else "unchanged"
     print(f"{args.out} {status}: {len(schema['features'])} features from {schema['n_rows']} rows")
