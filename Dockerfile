@@ -27,6 +27,7 @@ WORKDIR /app
 COPY --from=builder /opt/venv /opt/venv
 COPY src/ /app/src/
 COPY app.py bank_logo.png /app/
+COPY .streamlit/config.toml /app/.streamlit/config.toml
 COPY artifacts/ /app/artifacts/
 USER appuser
 EXPOSE 8501
