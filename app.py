@@ -1,14 +1,14 @@
 import json
+import uuid
 from pathlib import Path
 
 import streamlit as st
 import numpy as np
-import pandas as pd
 import shap
-import sqlite3
 import matplotlib.pyplot as plt
 
 from credit_risk.config import get_settings
+from credit_risk.db import HistoryStore
 from credit_risk.predict import CreditRiskModel, ValidationError
 from credit_risk.report import build_pdf, safe_filename
 from credit_risk.schema import NAME_MAX_LENGTH, features_in_section, validate_applicant_name
@@ -26,7 +26,7 @@ st.set_page_config(page_title="Industrial Credit Risk System", layout="wide")
 # ---------------- LOAD MODEL ----------------
 # Streamlit reruns this script on every widget change, so loading is cached.
 # cache_data: plain JSON, copied for each caller. cache_resource: one shared
-# model and one DB connection per process. The model's cache key includes the
+# model and one history store per process. The model's cache key includes the
 # artifacts path and model_version, so a retrained model is picked up.
 @st.cache_data
 def load_metadata(artifacts_dir: str) -> dict:
@@ -49,27 +49,17 @@ model = load_assessment_model(str(ARTIFACTS_DIR),
 schema = model.schema
 
 
-# ---------------- DATABASE ----------------
+# ---------------- HISTORY STORE ----------------
 @st.cache_resource
-def get_connection(db_path: str) -> sqlite3.Connection:
-    conn = sqlite3.connect(db_path, check_same_thread=False)
-    # New table: the old "history" table stored the retired linear 300-900 score.
-    conn.execute("""
-    CREATE TABLE IF NOT EXISTS assessments (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        name TEXT,
-        probability_of_default REAL,
-        risk_score INTEGER,
-        decision TEXT,
-        model_version TEXT,
-        timestamp DATETIME DEFAULT CURRENT_TIMESTAMP
-    )
-    """)
-    conn.commit()
-    return conn
+def get_history_store(db_path: str) -> HistoryStore:
+    """One SQLite connection per process; migrates older history databases."""
+    return HistoryStore(db_path)
 
 
-conn = get_connection(str(DB_PATH))
+store = get_history_store(str(DB_PATH))
+# Each browser session sees only the assessments it made.
+if "session_id" not in st.session_state:
+    st.session_state.session_id = str(uuid.uuid4())
 
 SCORE_PDO = f"{model.scoring.scale.pdo:g}"
 LABELS = model.labels
@@ -178,13 +168,8 @@ if assess_clicked:
         st.stop()
     prob, risk_score = assessment.pd, assessment.score
 
-    # Save history
-    conn.execute(
-        "INSERT INTO assessments (name, probability_of_default, risk_score, decision, "
-        "model_version) VALUES (?, ?, ?, ?, ?)",
-        (name, prob, risk_score, assessment.decision, assessment.model_version)
-    )
-    conn.commit()
+    # Audit trail: inputs, outcome, reasons and model version
+    store.add(st.session_state.session_id, name, input_data, assessment)
 
     st.markdown("---")
     st.subheader("📊 Credit Assessment Result")
@@ -234,5 +219,8 @@ if assess_clicked:
 # ---------------- HISTORY ----------------
 st.markdown("---")
 st.subheader("🗂 Assessment History")
-history = pd.read_sql("SELECT * FROM assessments ORDER BY timestamp DESC", conn)
-st.dataframe(history)
+st.caption("Assessments made in this browser session.")
+st.dataframe(store.for_session(st.session_state.session_id), hide_index=True)
+if SETTINGS.show_all_history:
+    with st.expander("All sessions (admin view, SHOW_ALL_HISTORY is on)"):
+        st.dataframe(store.all(), hide_index=True)

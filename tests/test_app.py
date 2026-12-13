@@ -227,3 +227,29 @@ def test_valid_name_enables_the_assessment(app):
     app.text_input[0].set_value("  Ada Lovelace ").run()
     assert not next(b for b in app.button if "Assess" in b.label).disabled
     assert not app.error
+
+
+def test_history_is_scoped_to_the_session(tmp_path, monkeypatch):
+    """Session B, sharing the database with session A, does not see A's applicant."""
+    from streamlit.testing.v1 import AppTest
+
+    monkeypatch.setenv("CREDIT_DB_PATH", str(tmp_path / "shared.db"))
+    monkeypatch.chdir(tmp_path)
+    session_a = assess(AppTest.from_file(str(APP_PATH), default_timeout=120).run())
+    assert APPLICANT in session_a.dataframe[0].value["applicant_name"].tolist()
+
+    session_b = AppTest.from_file(str(APP_PATH), default_timeout=120).run()
+    assert session_b.dataframe[0].value.empty
+    assert len(session_b.dataframe) == 1  # no admin table
+
+
+def test_admin_view_shows_every_session(tmp_path, monkeypatch):
+    from streamlit.testing.v1 import AppTest
+
+    monkeypatch.setenv("CREDIT_DB_PATH", str(tmp_path / "shared.db"))
+    monkeypatch.chdir(tmp_path)
+    assess(AppTest.from_file(str(APP_PATH), default_timeout=120).run())
+    monkeypatch.setenv("SHOW_ALL_HISTORY", "true")
+    admin = AppTest.from_file(str(APP_PATH), default_timeout=120).run()
+    assert admin.dataframe[0].value.empty  # own session: nothing yet
+    assert APPLICANT in admin.dataframe[1].value["applicant_name"].tolist()
