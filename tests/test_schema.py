@@ -279,3 +279,19 @@ def test_valid_applicant_names(name):
 def test_invalid_applicant_names(name, fragment):
     errors = validate_applicant_name(name)
     assert errors and any(fragment in e for e in errors), errors
+
+
+def test_builder_cli_writes_then_keeps_the_schema(small_df, tmp_path, capsys):
+    data, out = tmp_path / "loans.csv", tmp_path / "schema.json"
+    small_df.assign(LoanID="x").to_csv(data, index=False)
+    builder.main(["--data", str(data), "--out", str(out), "--exclude", "InterestRate"])
+    assert "written" in capsys.readouterr().out
+    first = out.read_text(encoding="utf-8")
+    builder.main(["--data", str(data), "--out", str(out), "--exclude", "InterestRate"])
+    assert "unchanged" in capsys.readouterr().out
+    assert out.read_text(encoding="utf-8") == first  # generated_at kept: byte-identical
+
+
+def test_builder_rejects_columns_without_labels(small_df):
+    with pytest.raises(KeyError, match="FEATURE_INFO"):
+        builder.build_schema(small_df.assign(Mystery=1), ROOT / "Loan_default.csv")
