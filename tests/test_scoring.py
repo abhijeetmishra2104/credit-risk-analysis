@@ -145,3 +145,8 @@ def test_score_cutoffs_match_pd_edges():
 def test_threshold_too_high_for_bands_fails():
     with pytest.raises(ValueError):
         make_bands(0.7, SCALE)
+
+
+def test_band_specs_can_be_passed_in():
+    bands = make_bands(0.2, SCALE, [("Approve", "success", 1.0), ("Decline", "error", None)])
+    assert [(b["name"], b["pd_max"]) for b in bands] == [("Approve", 0.2), ("Decline", 1.0)]

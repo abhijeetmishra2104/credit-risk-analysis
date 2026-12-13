@@ -160,15 +160,16 @@ BAND_SPECS = (  # (name, severity, upper PD edge as a multiple of the threshold 
 )
 
 
-def make_bands(threshold_pd: float, scale: ScoreScale) -> list[dict]:
+def make_bands(threshold_pd: float, scale: ScoreScale, specs=BAND_SPECS) -> list[dict]:
     """Bands in PD space tied to the cost-based threshold t*, best first.
 
     A PD belongs to the first band whose ``pd_max`` it does not exceed. The
     same edges as score cut-offs: a score belongs to the first band whose
-    ``score_min`` it reaches.
+    ``score_min`` it reaches. ``specs`` is a sequence of (name, severity,
+    multiple of the threshold or None for PD 1), best band first.
     """
     bands = []
-    for name, severity, multiple in BAND_SPECS:
+    for name, severity, multiple in specs:
         pd_max = 1.0 if multiple is None else multiple * threshold_pd
         if not 0 < pd_max <= 1:
             raise ValueError(f"band edge {pd_max} outside (0, 1]: threshold too high")
