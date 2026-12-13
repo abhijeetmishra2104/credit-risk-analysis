@@ -49,7 +49,7 @@ def test_splits_are_stratified(frame):
 
 def test_split_is_deterministic(frame):
     a, b = split_data(frame), split_data(frame)
-    for pa, pb in zip(a, b):
+    for pa, pb in zip(a, b, strict=True):
         assert pa.index.equals(pb.index)
     assert not split_data(frame, seed=1).train.index.equals(a.train.index)
 

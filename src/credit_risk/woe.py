@@ -14,6 +14,8 @@ the WoE of the portfolio as a whole.
 
 from __future__ import annotations
 
+from itertools import pairwise
+
 import numpy as np
 import pandas as pd
 from sklearn.base import BaseEstimator, TransformerMixin
@@ -122,7 +124,7 @@ class WoEBinner(BaseEstimator, TransformerMixin):
                     values.to_numpy(dtype=float), y, self.max_bins, self.min_bin_share
                 )
                 bounds = np.concatenate([[-np.inf], edges, [np.inf]])
-                labels = [f"({lo:g}, {hi:g}]" for lo, hi in zip(bounds[:-1], bounds[1:])]
+                labels = [f"({lo:g}, {hi:g}]" for lo, hi in pairwise(bounds)]
                 self.bins_[col] = {"kind": "numeric", "edges": edges, "labels": labels}
 
             idx = self._bin_index(col, values)
