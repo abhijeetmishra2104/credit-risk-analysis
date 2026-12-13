@@ -116,3 +116,29 @@ def test_request_model_follows_the_schema(model):
     numeric = next(f for f in model.schema["features"] if f["widget"] == "number")
     props = Applicant.model_json_schema()["properties"][numeric["name"]]
     assert (props["minimum"], props["maximum"]) == (numeric["min"], numeric["max"])
+
+
+def request_logs(caplog):
+    import json
+
+    return [json.loads(r.getMessage()) for r in caplog.records if r.name == "credit_risk.api"]
+
+
+def test_requests_are_logged_without_bodies(client, applicant, caplog):
+    caplog.set_level("INFO", logger="credit_risk.api")
+    secret = {**applicant, "Income": 123_457, "applicant_name": "Zebedee Quixote"}
+    client.post("/v1/assess", json=secret)
+    client.post("/v1/assess?ssn=999-12-3456", json={**secret, "Age": 5})
+    logs = request_logs(caplog)
+    assert [(e["method"], e["path"], e["status"]) for e in logs] == [
+        ("POST", "/v1/assess", 200), ("POST", "/v1/assess", 422)]
+    assert all(set(e) == {"event", "method", "path", "status", "latency_ms"} for e in logs)
+    assert all(e["latency_ms"] >= 0 for e in logs)
+    for leaked in ("Zebedee", "Quixote", "123457", "999-12-3456"):
+        assert leaked not in caplog.text, leaked
+
+
+def test_health_requests_are_logged(client, caplog):
+    caplog.set_level("INFO", logger="credit_risk.api")
+    client.get("/health")
+    assert request_logs(caplog)[-1]["path"] == "/health"

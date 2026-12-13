@@ -7,6 +7,9 @@
   metrics, all from the model metadata (never the training data).
 - ``POST /v1/assess``: an ``Applicant`` in, an ``AssessmentOut`` out.
 
+Every request is logged as one JSON line (method, path, status, latency);
+request bodies and query strings are never logged.
+
 The ``Applicant`` request model is generated from artifacts/feature_schema.json,
 the same schema the Streamlit form is built from, so validation rules live in
 one place: numbers are bounded by the training range, categories are limited
@@ -15,6 +18,8 @@ applicant name is validated but never stored or logged.
 """
 
 import json
+import logging
+import time
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -31,6 +36,8 @@ from credit_risk.schema import (
     load_schema,
     validate_applicant_name,
 )
+
+log = logging.getLogger("credit_risk.api")
 
 TEST_METRICS = ("roc_auc", "gini", "ks", "pr_auc", "brier", "ece", "approval_rate",
                 "approved_default_rate", "profit_vs_approve_all")
@@ -103,6 +110,15 @@ def model_info(model: CreditRiskModel) -> dict[str, Any]:
     }
 
 
+def _configure_logging() -> None:
+    """JSON lines on stderr for the request log, unless a handler is already set."""
+    if not log.handlers:
+        handler = logging.StreamHandler()
+        handler.setFormatter(logging.Formatter("%(message)s"))
+        log.addHandler(handler)
+    log.setLevel(logging.INFO)
+
+
 def create_app(settings: Settings | None = None) -> FastAPI:
     """The API for the artifacts in ``settings.artifacts_dir``; the model loads at startup."""
     settings = settings or get_settings()
@@ -119,6 +135,24 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                   description="Decision support only: PD, Risk Score, band and reason codes "
                               "from a WoE scorecard trained on a public, likely synthetic "
                               "dataset.")
+
+    _configure_logging()
+
+    @app.middleware("http")
+    async def log_requests(request: Request, call_next):
+        """One structured line per request; never the body or the query string,
+        which may carry personal data."""
+        start = time.perf_counter()
+        status = 500
+        try:
+            response = await call_next(request)
+            status = response.status_code
+            return response
+        finally:
+            log.info(json.dumps({
+                "event": "request", "method": request.method, "path": request.url.path,
+                "status": status, "latency_ms": round(1000 * (time.perf_counter() - start), 2),
+            }))
 
     def get_model(request: Request) -> CreditRiskModel:
         return request.app.state.model
