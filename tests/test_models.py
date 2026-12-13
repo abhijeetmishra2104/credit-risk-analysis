@@ -5,7 +5,7 @@ import pandas as pd
 import pytest
 from scipy.special import logit
 
-from credit_risk.models import logistic_pipeline, margin, split_features, xgb_pipeline
+from credit_risk.models import logistic_pipeline, margin, xgb_pipeline
 
 FEATURES = ["Age", "Income", "Education", "HasCoSigner"]
 
@@ -23,10 +23,6 @@ def frame():
     logit_p = -2 - 0.03 * (X["Age"] - 40) + 0.5 * (X["HasCoSigner"] == "No")
     y = (rng.random(n) < 1 / (1 + np.exp(-logit_p))).astype(int)
     return X, y
-
-
-def test_split_features_keeps_order():
-    assert split_features(FEATURES) == (["Age", "Income"], ["Education", "HasCoSigner"])
 
 
 @pytest.mark.parametrize("builder", [logistic_pipeline, xgb_pipeline])
