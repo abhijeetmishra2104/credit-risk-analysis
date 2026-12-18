@@ -197,6 +197,15 @@ def categorical_spec(col: pd.Series) -> dict:
     return {"widget": "select", "options": options, "default": mode}
 
 
+def schema_dtype(col: pd.Series) -> str:
+    """The dtype recorded in the schema: text columns are "object" under any pandas.
+
+    pandas 3 stores text as the new "str" dtype where pandas 2 used object, so
+    the raw dtype name would make the committed schema depend on the pandas version.
+    """
+    return str(col.dtype) if pd.api.types.is_numeric_dtype(col) else "object"
+
+
 def excluded_from_meta(meta_path: Path = DEFAULT_META) -> list[str]:
     """Feature columns the model metadata lists as dropped ([] without metadata)."""
     if not meta_path.exists():
@@ -216,10 +225,11 @@ def build_schema(df: pd.DataFrame, source: Path, exclude: list[str] | tuple = ()
             raise KeyError(f"No label/unit/section for column {name!r}: add it to FEATURE_INFO")
         info = FEATURE_INFO[name]
         col = df[name]
-        spec = categorical_spec(col) if col.dtype == object else numeric_spec(col)
+        dtype = schema_dtype(col)
+        spec = categorical_spec(col) if dtype == "object" else numeric_spec(col)
         entry = {
             "name": name,
-            "dtype": str(col.dtype),
+            "dtype": dtype,
             **spec,
             "label": info["label"],
             "unit": info["unit"],

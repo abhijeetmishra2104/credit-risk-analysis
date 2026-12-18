@@ -48,8 +48,12 @@ def test_schema_matches_model_metadata(schema):
 
 def test_schema_dtypes_match_training_data(schema, training_df):
     used = training_df[feature_names(schema)]
+    import pandas as pd
+
+    # Text columns are recorded as "object" whether pandas stores them as object
+    # (pandas 2) or as its "str" dtype (pandas 3).
     assert {f["name"]: f["dtype"] for f in schema["features"]} == {
-        c: str(t) for c, t in used.dtypes.items()
+        c: str(t) if pd.api.types.is_numeric_dtype(t) else "object" for c, t in used.dtypes.items()
     }
 
 
@@ -82,6 +86,16 @@ def test_excluded_features_are_left_out_and_recorded(small_df):
 def test_no_exclusion_adds_no_key(small_df):
     out = builder.build_schema(small_df, ROOT / "Loan_default.csv")
     assert "excluded_features" not in out
+
+
+def test_string_dtype_text_columns_build_the_same_schema(small_df):
+    """pandas 3 reads text as a string dtype, not object; the schema must not change."""
+    text = small_df.select_dtypes(exclude="number").columns
+    as_strings = small_df.astype({c: "string" for c in text})
+    assert len(text) > 0
+    assert builder.build_schema(as_strings, ROOT / "Loan_default.csv") == builder.build_schema(
+        small_df, ROOT / "Loan_default.csv"
+    )
 
 
 def test_excluding_an_unknown_column_fails(small_df):
